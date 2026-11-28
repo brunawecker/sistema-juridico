@@ -485,6 +485,17 @@ const ehSupermes=m=>SUPERMES.meses.includes(String(m||"").slice(0,10));
 const mesMetaDe=m=>ehSupermes(m)?SUPERMES.ancora:String(m||"").slice(0,10);
 const mesNaJanela=(x,m)=>ehSupermes(m)?SUPERMES.meses.includes(String(x||"").slice(0,10)):String(x||"").slice(0,10)===String(m||"").slice(0,10);
 const pagsJanela=async m=>ehSupermes(m)?(await Promise.all(SUPERMES.meses.map(x=>DB.comercialPagamentos(x)))).flat():DB.comercialPagamentos(m);
+// 🏆 degraus da campanha (PDF 'Campanha Super Mês'): meta-base conjunta
+// 1.362.710,98 · bônus sobre a produção direta de cada um quando o TIME bate
+function degrausSupermesHtml(mesISO,pago){
+  if(!ehSupermes(mesISO))return "";
+  const dg=[[1430846.53,"Degrau 1 · 105%","0,25%"],[1498982.08,"Degrau 2 · 110%","0,50%"],[1567117.63,"Degrau 3 · 115% — meta final","0,75%"]];
+  return `<div class="painel" style="border-left:4px solid var(--navy)">
+    <div class="bloco-t">&#127942; Campanha Super Mês — degraus do time · pago nov+dez: <span style="color:var(--green)">${fmtR$(pago)}</span></div>
+    ${dg.map(d=>{const ok=pago>=d[0];
+      return `<div class="linha-item"><span style="font-size:12.5px">${ok?"&#9989;":"&#11036;"} <b>${d[1]}</b> — ${fmtR$(d[0])} · bônus de ${d[2]} sobre a produção direta de cada um</span>
+        <span style="font-size:12px;white-space:nowrap">${ok?"<b style='color:var(--green)'>BATIDO! &#127881;</b>":"falta <b>"+fmtR$(Math.max(0,d[0]-pago))+"</b>"}</span></div>`;}).join("")}
+    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Meta-base conjunta: ${fmtR$(1362710.98)}. Não bateu em novembro? Ainda bate em dezembro — a conta soma os dois meses (campanha válida de 03/11 a 30/12).</div></div>`;}
 const _dtLanc=p=>{const s=String(p.data_lancamento_dt||p.data_proposta_dt||"").slice(0,10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+"T12:00:00"):null;};
 const diasReserva=p=>{const d=_dtLanc(p);if(!d)return null;const h0=new Date();h0.setHours(12,0,0,0);return Math.round((h0-d)/86400000);};
@@ -6321,6 +6332,7 @@ async function telaCentral(){
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirPedidoPremio(${p.id},false)">negar</button></span></div>`).join("")+`</div>`:"";
   ge("conteudo").innerHTML=`
     ${tarjaMeta("Meta da EQUIPE — "+(ehSupermes(mesISO)?SUPERMES.label:new Date().toLocaleDateString("pt-BR",{month:"long"}))+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
+    ${degrausSupermesHtml(mesISO,pagoTot)}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
       :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
       :tarjaMeta("MINHA meta",0,pagoMeu)}
@@ -9714,7 +9726,7 @@ async function telaComercial(){
     const c=calc(eu);
     let premiosHtml="";
     if(E.perfil.head_sim){try{premiosHtml=await quadroPremios();}catch(e){}}
-    h=placarHtml+premiosHtml+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${esc(mesNome)}</div>`;
+    h=degrausSupermesHtml(mes,pags.filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0))+placarHtml+premiosHtml+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${esc(mesNome)}</div>`;
     if(!c.liberada)h+=`<div class="aviso info" style="margin-bottom:8px">&#128274; A meta deste mês ainda não foi liberada pelas heads — os demais números já são ao vivo.</div>`;
     h+=visaoPessoal(eu,c.liberada);
   }else{
@@ -9725,7 +9737,7 @@ async function telaComercial(){
     const rotAlvo=alvo==="__EQUIPE__"?"Equipe":(alvo===eu?"Meu Comercial":esc(alvo));
     let premiosHtml2="";
     if(E.perfil.head_sim){try{premiosHtml2=await quadroPremios();}catch(e){}}
-    h=placarHtml+premiosHtml2+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${rotAlvo} — ${esc(mesNome)}</div>
+    h=degrausSupermesHtml(mes,pags.filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0))+placarHtml+premiosHtml2+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${rotAlvo} — ${esc(mesNome)}</div>
       <div class="linha-acao" style="margin-bottom:8px;align-items:center">
         <select class="fsel" id="com-alvo" onchange="E._comAlvo=this.value;telaComercial()">
           <option value="__EQUIPE__" ${alvo==="__EQUIPE__"?"selected":""}>&#128101; Equipe (geral)</option>
