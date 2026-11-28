@@ -478,6 +478,13 @@ const propNaRua=p=>String(p.fechada||"NÃO")!=="SIM"&&!/recusad/i.test(String(p.
 // por 65 dias a partir do lançamento. Passado disso, a condução sai do assessor
 // e vai para as heads — a proposta some do painel dele e aparece no da head.
 const RESERVA_DIAS=65;
+// 🏆 SUPERMÊS (Bruna, 28/11/2026): nov+dez/2026 têm meta CONJUNTA — os dois
+// meses leem as metas gravadas em 2026-11-01 e o pago/projeção SOMA os 2 meses
+const SUPERMES={meses:["2026-11-01","2026-12-01"],ancora:"2026-11-01",label:"SUPERMÊS NOV+DEZ"};
+const ehSupermes=m=>SUPERMES.meses.includes(String(m||"").slice(0,10));
+const mesMetaDe=m=>ehSupermes(m)?SUPERMES.ancora:String(m||"").slice(0,10);
+const mesNaJanela=(x,m)=>ehSupermes(m)?SUPERMES.meses.includes(String(x||"").slice(0,10)):String(x||"").slice(0,10)===String(m||"").slice(0,10);
+const pagsJanela=async m=>ehSupermes(m)?(await Promise.all(SUPERMES.meses.map(x=>DB.comercialPagamentos(x)))).flat():DB.comercialPagamentos(m);
 const _dtLanc=p=>{const s=String(p.data_lancamento_dt||p.data_proposta_dt||"").slice(0,10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+"T12:00:00"):null;};
 const diasReserva=p=>{const d=_dtLanc(p);if(!d)return null;const h0=new Date();h0.setHours(12,0,0,0);return Math.round((h0-d)/86400000);};
@@ -6208,8 +6215,8 @@ async function telaCentral(){
   const mesISO=hojeISO().slice(0,7)+"-01";
   let ops,cob,pags,metas,props,tm,lembs,cls,reuC;
   try{[ops,cob,pags,metas,props,tm,lembs,cls,reuC]=await Promise.all([
-    DB.tarefas(),DB.cobranca(),DB.comercialPagamentos(mesISO),
-    DB.metasMes(mesISO),DB.propostas(),DB.historicoTimers(16).catch(()=>[]),
+    DB.tarefas(),DB.cobranca(),pagsJanela(mesISO),
+    DB.metasMes(mesMetaDe(mesISO)),DB.propostas(),DB.historicoTimers(16).catch(()=>[]),
     DB.lembretes().catch(()=>[]),DB.clientes("").catch(()=>[]),DB.reunioes().catch(()=>[])]);}catch(e){return erro(e.message);}
   // ⚠ conflitos na agenda do Nicholas (3 agendas de prospecção sobrepostas)
   const conflitosNic=(()=>{const rs=(reuC||[]).filter(r=>r.assessor==="Nicholas"&&String(r.data_dt||"").slice(0,10)>=hojeISO())
@@ -6220,10 +6227,10 @@ async function telaCentral(){
   const ts=(ops||[]).map(classificar);E.tarefas=ts;
   E._propMap=E._propMap||{};(props||[]).forEach(x=>{E._propMap[x.id_proposta]=x;});
   // ---- metas × pago (líquido do mês corrente; filtro no navegador por garantia)
-  const pagosMes=(pags||[]).filter(x=>String(x.mes||"").slice(0,10)===mesISO&&x.status==="PAGO");
+  const pagosMes=(pags||[]).filter(x=>mesNaJanela(x.mes,mesISO)&&x.status==="PAGO");
   const pagoTot=pagosMes.reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
   const pagoMeu=pagosMes.filter(x=>String(x.credito||"").trim()===eu).reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
-  const metasMes2=(metas||[]).filter(x=>String(x.mes||"").slice(0,10)===mesISO);
+  const metasMes2=(metas||[]).filter(x=>String(x.mes||"").slice(0,10)===mesMetaDe(mesISO));
   // meta conjunta (EQUIPE) e das HEADS vêm da aba PROJEÇÕES da planilha (robô 5min)
   const mEquipe=metasMes2.find(x=>String(x.pessoa||"").trim()==="EQUIPE");
   const mHeads=metasMes2.find(x=>String(x.pessoa||"").trim()==="HEADS");
@@ -6313,7 +6320,7 @@ async function telaCentral(){
         <span><button class="btn btg btsm" onclick="decidirPedidoPremio(${p.id},true)">&#10003; aprovar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirPedidoPremio(${p.id},false)">negar</button></span></div>`).join("")+`</div>`:"";
   ge("conteudo").innerHTML=`
-    ${tarjaMeta("Meta da EQUIPE — "+new Date().toLocaleDateString("pt-BR",{month:"long"})+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
+    ${tarjaMeta("Meta da EQUIPE — "+(ehSupermes(mesISO)?SUPERMES.label:new Date().toLocaleDateString("pt-BR",{month:"long"}))+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
       :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
       :tarjaMeta("MINHA meta",0,pagoMeu)}
@@ -9535,10 +9542,10 @@ const fmtR$=v=>"R$ "+(+v||0).toLocaleString("pt-BR",{minimumFractionDigits:2,max
 async function telaComercial(){
   setNav("com",E.perfil.head_sim?"Comercial":"Meu Comercial"); carregando();
   const mes=hojeISO().slice(0,7)+"-01";
-  const mesNome=new Date(mes+"T12:00:00").toLocaleDateString("pt-BR",{month:"long",year:"numeric"}).toUpperCase();
+  const mesNome=ehSupermes(mes)?"SUPERMÊS — NOVEMBRO + DEZEMBRO 2026":new Date(mes+"T12:00:00").toLocaleDateString("pt-BR",{month:"long",year:"numeric"}).toUpperCase();
   let pags=[],metas=[],fechs=[],props=[];
-  try{pags=await DB.comercialPagamentos(mes);}catch(e){}
-  try{metas=await DB.metasMes(mes);}catch(e){}
+  try{pags=await pagsJanela(mes);}catch(e){}
+  try{metas=await DB.metasMes(mesMetaDe(mes));}catch(e){}
   try{fechs=await DB.fechamentos();}catch(e){}
   try{props=await DB.propostas();}catch(e){}
   const ehHead=!!E.perfil.head_sim,eu=E.perfil.nome_sistema;
@@ -9555,7 +9562,7 @@ async function telaComercial(){
     let emNeg=0,nNeg=0;
     mProps.forEach(p=>{const v=+(p.valor_mes||0);if(!v)return;
       const d=String(p.data_pagto_prevista||"").slice(0,7);
-      if(!d||d===mes.slice(0,7)){emNeg+=v;nNeg++;}});
+      if(!d||mesNaJanela(d+"-01",mes)){emNeg+=v;nNeg++;}});
     const meta=+(mrow.meta||0);
     const minhasRua=propostasDe(props,n);
     const ruaTotal=minhasRua.reduce((s,p)=>s+(+p.valor_num||0),0);
