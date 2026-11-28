@@ -487,15 +487,28 @@ const mesNaJanela=(x,m)=>ehSupermes(m)?SUPERMES.meses.includes(String(x||"").sli
 const pagsJanela=async m=>ehSupermes(m)?(await Promise.all(SUPERMES.meses.map(x=>DB.comercialPagamentos(x)))).flat():DB.comercialPagamentos(m);
 // 🏆 degraus da campanha (PDF 'Campanha Super Mês'): meta-base conjunta
 // 1.362.710,98 · bônus sobre a produção direta de cada um quando o TIME bate
-function degrausSupermesHtml(mesISO,pago){
+function degrausSupermesHtml(mesISO,d){
   if(!ehSupermes(mesISO))return "";
+  const pago=d.pago||0,proj=d.proj||0,esp=d.esperado||0,cober=pago+proj+esp;
   const dg=[[1430846.53,"Degrau 1 · 105%","0,25%"],[1498982.08,"Degrau 2 · 110%","0,50%"],[1567117.63,"Degrau 3 · 115% — meta final","0,75%"]];
+  const topo=dg[2][0];
+  const pc=v=>Math.max(0,Math.min(100,v/topo*100));
+  const wP=pc(pago),wJ=Math.min(pc(proj),100-wP),wE=Math.min(pc(esp),Math.max(0,100-wP-wJ));
+  const marca=(v,rot)=>`<div style="position:absolute;left:${pc(v)}%;top:-3px;bottom:-3px;width:2px;background:var(--dani);opacity:.65"></div><div style="position:absolute;left:${pc(v)}%;top:-15px;transform:translateX(-50%);font-size:9px;font-weight:700;color:var(--dani);white-space:nowrap">${rot}</div>`;
   return `<div class="painel" style="border-left:4px solid var(--navy)">
-    <div class="bloco-t">&#127942; Campanha Super Mês — degraus do time · pago nov+dez: <span style="color:var(--green)">${fmtR$(pago)}</span></div>
-    ${dg.map(d=>{const ok=pago>=d[0];
-      return `<div class="linha-item"><span style="font-size:12.5px">${ok?"&#9989;":"&#11036;"} <b>${d[1]}</b> — ${fmtR$(d[0])} · bônus de ${d[2]} sobre a produção direta de cada um</span>
-        <span style="font-size:12px;white-space:nowrap">${ok?"<b style='color:var(--green)'>BATIDO! &#127881;</b>":"falta <b>"+fmtR$(Math.max(0,d[0]-pago))+"</b>"}</span></div>`;}).join("")}
-    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Meta-base conjunta: ${fmtR$(1362710.98)}. Não bateu em novembro? Ainda bate em dezembro — a conta soma os dois meses (campanha válida de 03/11 a 30/12).</div></div>`;}
+    <div class="bloco-t">&#127942; Campanha Super Mês — novembro + dezembro somados</div>
+    <div style="position:relative;margin:20px 2px 8px">
+      <div style="display:flex;height:20px;border-radius:10px;overflow:hidden;background:#CBE0EA">
+        <div style="width:${wP}%;background:var(--green)" title="pago"></div>
+        <div style="width:${wJ}%;background:var(--navy)" title="boletos na rua"></div>
+        <div style="width:${wE}%;background:var(--amber)" title="propostas na taxa de mercado"></div></div>
+      ${marca(1362710.98,"meta 100%")}${marca(dg[0][0],"105%")}${marca(dg[1][0],"110%")}${marca(dg[2][0],"115%")}</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:8px">&#9989; pago <b style="color:var(--green)">${fmtR$(pago)}</b> · &#128196; boletos na rua <b style="color:var(--navy)">${fmtR$(proj)}</b> · &#128221; ${d.nRua||0} proposta(s) na rua somando ${fmtR$(d.rua||0)} (na taxa média de ${Math.round(TAXA_FECHAMENTO_MERCADO*100)}% rendem <b style="color:var(--amber)">~${fmtR$(esp)}</b>) · projeção total: <b>${fmtR$(cober)}</b></div>
+    ${dg.map(g=>{const ok=pago>=g[0];
+      return `<div class="linha-item"><span style="font-size:12.5px">${ok?"&#9989;":"&#11036;"} <b>${g[1]}</b> — ${fmtR$(g[0])} · bônus de ${g[2]} sobre a produção direta</span>
+        <span style="font-size:12px;white-space:nowrap">${ok?"<b style='color:var(--green)'>BATIDO! &#127881;</b>"
+          :"falta <b>"+fmtR$(g[0]-pago)+"</b>"+(cober>=g[0]?" · <b style='color:var(--green)'>a projeção cobre ✓</b>":" · <span style='color:#B45309'>nem com a projeção — faltam "+fmtR$(g[0]-cober)+" de pipeline</span>")}</span></div>`;}).join("")}
+    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Meta-base conjunta: ${fmtR$(1362710.98)}. Não bateu em novembro? Ainda bate em dezembro — a conta soma os dois meses (campanha 03/11 a 30/12).</div></div>`;}
 const _dtLanc=p=>{const s=String(p.data_lancamento_dt||p.data_proposta_dt||"").slice(0,10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+"T12:00:00"):null;};
 const diasReserva=p=>{const d=_dtLanc(p);if(!d)return null;const h0=new Date();h0.setHours(12,0,0,0);return Math.round((h0-d)/86400000);};
@@ -6332,7 +6345,9 @@ async function telaCentral(){
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirPedidoPremio(${p.id},false)">negar</button></span></div>`).join("")+`</div>`:"";
   ge("conteudo").innerHTML=`
     ${tarjaMeta("Meta da EQUIPE — "+(ehSupermes(mesISO)?SUPERMES.label:new Date().toLocaleDateString("pt-BR",{month:"long"}))+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
-    ${degrausSupermesHtml(mesISO,pagoTot)}
+    ${(()=>{const projT=(pags||[]).filter(x=>mesNaJanela(x.mes,mesISO)&&x.status&&x.status!=="PAGO"&&!x.fora_projecao&&String(x.status).indexOf("CANCEL")===-1).reduce((a2,x)=>a2+(+x.valor_bruto||0),0);
+      const ruaP=(props||[]).filter(propNaRua),ruaV=ruaP.reduce((a2,x)=>a2+(+x.valor_num||0),0);
+      return degrausSupermesHtml(mesISO,{pago:pagoTot,proj:projT,rua:ruaV,nRua:ruaP.length,esperado:ruaV*TAXA_FECHAMENTO_MERCADO});})()}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
       :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
       :tarjaMeta("MINHA meta",0,pagoMeu)}
@@ -9561,6 +9576,11 @@ async function telaComercial(){
   try{fechs=await DB.fechamentos();}catch(e){}
   try{props=await DB.propostas();}catch(e){}
   const ehHead=!!E.perfil.head_sim,eu=E.perfil.nome_sistema;
+  const degrausComercial=()=>{
+    const pagoT=(pags||[]).filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0);
+    const projT=(pags||[]).filter(p=>p.status&&p.status!=="PAGO"&&!p.fora_projecao&&String(p.status).indexOf("CANCEL")===-1).reduce((s,p)=>s+(+p.valor_bruto||0),0);
+    const ruaP=(props||[]).filter(propNaRua),ruaV=ruaP.reduce((s,p)=>s+(+p.valor_num||0),0);
+    return degrausSupermesHtml(mes,{pago:pagoT,proj:projT,rua:ruaV,nRua:ruaP.length,esperado:ruaV*TAXA_FECHAMENTO_MERCADO});};
   const calc=n=>{
     const mrow=metas.find(m=>m.pessoa===n)||{};
     const meus=pags.filter(p=>p.credito===n);
@@ -9726,7 +9746,7 @@ async function telaComercial(){
     const c=calc(eu);
     let premiosHtml="";
     if(E.perfil.head_sim){try{premiosHtml=await quadroPremios();}catch(e){}}
-    h=degrausSupermesHtml(mes,pags.filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0))+placarHtml+premiosHtml+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${esc(mesNome)}</div>`;
+    h=degrausComercial()+placarHtml+premiosHtml+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${esc(mesNome)}</div>`;
     if(!c.liberada)h+=`<div class="aviso info" style="margin-bottom:8px">&#128274; A meta deste mês ainda não foi liberada pelas heads — os demais números já são ao vivo.</div>`;
     h+=visaoPessoal(eu,c.liberada);
   }else{
@@ -9737,7 +9757,7 @@ async function telaComercial(){
     const rotAlvo=alvo==="__EQUIPE__"?"Equipe":(alvo===eu?"Meu Comercial":esc(alvo));
     let premiosHtml2="";
     if(E.perfil.head_sim){try{premiosHtml2=await quadroPremios();}catch(e){}}
-    h=degrausSupermesHtml(mes,pags.filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0))+placarHtml+premiosHtml2+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${rotAlvo} — ${esc(mesNome)}</div>
+    h=degrausComercial()+placarHtml+premiosHtml2+`<div class="painel"><div class="bloco-t">&#128188; Comercial — ${rotAlvo} — ${esc(mesNome)}</div>
       <div class="linha-acao" style="margin-bottom:8px;align-items:center">
         <select class="fsel" id="com-alvo" onchange="E._comAlvo=this.value;telaComercial()">
           <option value="__EQUIPE__" ${alvo==="__EQUIPE__"?"selected":""}>&#128101; Equipe (geral)</option>
