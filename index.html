@@ -6399,16 +6399,26 @@ async function telaCentral(){
       if(!inds.length)return "";
       const hj=hojeISO()<SUPERMES.fim?hojeISO():SUPERMES.fim;
       const passados=Math.max(1,diasUteisEntre(SUPERMES.ini,hj)),restam=Math.max(1,diasUteisEntre(hj,SUPERMES.fim));
+      const corte15=new Date();corte15.setDate(corte15.getDate()-15);corte15.setHours(0,0,0,0);
+      const hj0r=new Date();hj0r.setHours(12,0,0,0);
       const rows=inds.map(m=>{const nome=String(m.pessoa).trim();
         const pago=pagosMes.filter(x=>String(x.credito||"").trim()===nome).reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
         const meta=+m.meta,atual=pago/passados,prec=Math.max(0,meta-pago)/restam;
-        return{nome,meta,pago,pct:meta?pago/meta*100:0,fator:prec<=0?0:(atual>0?prec/atual:Infinity)};})
+        // prospecção: proposta NOVA nos últimos 15d (esforço) × paradas 15d+ sem movimento
+        const minhasP=(props||[]).filter(p=>loginDe(String(p.responsavel||p.quem_pediu||p.executor||"").trim())===loginDe(nome));
+        const novas=minhasP.filter(p=>{const d=_dtLanc(p);return d&&d>=corte15;});
+        const novasV=novas.reduce((a2,p)=>a2+(+p.valor_num||0),0);
+        const paradas=minhasP.filter(p=>propNaRua(p)&&!reservaVenc(p)).filter(p=>{const u=ultMovProp(p);return u&&Math.round((hj0r-u)/86400000)>=15;});
+        return{nome,meta,pago,pct:meta?pago/meta*100:0,fator:prec<=0?0:(atual>0?prec/atual:Infinity),
+          nNovas:novas.length,novasV,nParadas:paradas.length};})
         .sort((a2,b2)=>a2.pct-b2.pct);
       return `<div class="painel" style="border-left:4px solid #B45309"><div class="bloco-t">&#128680; Radar do Supermês — quem precisa de ajuda</div>
         ${rows.map(r=>{const cor=r.fator<=1.3?"var(--green)":r.fator<=2.5?"#B45309":"var(--red)";
           const rot=r.fator===0?"meta batida &#127881;":!isFinite(r.fator)?"sem pagamento ainda":"precisa de "+(r.fator<10?r.fator.toFixed(1).replace(".",","):Math.round(r.fator))+"× o ritmo atual";
-          return `<div class="linha-item"><span style="font-size:12.5px"><b>${esc(r.nome)}</b> — ${fmtR$(r.pago)} de ${fmtR$(r.meta)} (<b>${Math.round(r.pct)}%</b>)</span><span style="font-size:12px;color:${cor};font-weight:700">${rot}</span></div>`;}).join("")}
-        <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Compara o ritmo de pagos por dia útil desde 03/11 com o que falta por dia útil até 30/12.</div></div>`;})()}
+          return `<div class="linha-item"><span style="font-size:12.5px;min-width:0"><b>${esc(r.nome)}</b> — ${fmtR$(r.pago)} de ${fmtR$(r.meta)} (<b>${Math.round(r.pct)}%</b>)<br>
+              <span style="font-size:11px">${r.nNovas?`&#128221; <b>${r.nNovas}</b> proposta(s) nova(s) nos últimos 15d (${fmtR$(r.novasV)})`:`<b style="color:#B45309">&#128221; sem proposta nova há 15d+</b>`}${r.nParadas?` · <b style="color:var(--red)">&#9888; ${r.nParadas} parada(s) 15d+ sem movimento</b>`:""}</span></span>
+            <span style="font-size:12px;color:${cor};font-weight:700;white-space:nowrap">${rot}</span></div>`;}).join("")}
+        <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
     ${bingoSupermesHtml(mesISO,pags)}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
       :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
