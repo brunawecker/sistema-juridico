@@ -3630,13 +3630,19 @@ function levRepLinha(g,i,row){
     <input class="fi" style="margin:0" placeholder="Modalidade" value="${esc(row.mod||"")}" oninput="levRepSet('${g}',${i},'mod',this.value)">
     <input class="fi" style="margin:0" inputmode="decimal" placeholder="total" value="${row.total!=null?F(row.total):""}" oninput="levRepSet('${g}',${i},'total',this.value,this)">
     <input class="fi" style="margin:0" inputmode="decimal" placeholder="parcela" value="${row.parcela!=null?F(row.parcela):""}" oninput="levRepSet('${g}',${i},'parcela',this.value,this)">
-    <select class="fsel" style="margin:0" onchange="levRepSet('${g}',${i},'sit',this.value)"><option></option><option ${row.sit==="Em dia"?"selected":""}>Em dia</option><option ${row.sit==="Em atraso"?"selected":""}>Em atraso</option></select>
+    <select class="fsel" style="margin:0" onchange="levRepSet('${g}',${i},'sit',this.value)"><option></option><option ${row.sit==="Em dia"?"selected":""}>Em dia</option><option ${row.sit==="Em atraso"?"selected":""}>Em atraso</option><option ${row.sit==="Em impugnação/recurso"?"selected":""}>Em impugnação/recurso</option></select>
     <input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.atraso!=null?F(row.atraso):""}" oninput="levRepSet('${g}',${i},'atraso',this.value,this)">
-    <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levRepDel('${g}',${i})">×</button></div>`;}
+    <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levRepDel('${g}',${i})">×</button></div>${
+    row.sit==="Em impugnação/recurso"?`<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px;padding:6px 9px;background:#FFF6E8;border-left:3px solid #E8A33D;border-radius:0 8px 8px 0">
+      <span style="font-size:11.5px;color:#8A6D3B;font-weight:600">⚖ Em impugnação/recurso — há valor com prazo p/ pagar? (deixe em branco se não)</span>
+      <input class="fi" style="margin:0;width:120px" inputmode="decimal" placeholder="valor (R$)" value="${row.imp_val!=null?F(row.imp_val):""}" oninput="levRepSet('${g}',${i},'imp_val',this.value,this)">
+      <input class="fi" style="margin:0;width:150px" type="date" value="${esc(row.imp_dt||"")}" onchange="levRepSet('${g}',${i},'imp_dt',this.value)">
+    </div>`:""}`;}
 function levRepSet(g,i,c,v,el){
-  if(c==="mod"||c==="sit")E._lev.l[g][i][c]=v;
+  if(c==="mod"||c==="sit"||c==="imp_dt")E._lev.l[g][i][c]=v;
   else{const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";E._lev.l[g][i][c]=ruim?null:levParseBR(v);}
-  levSalvaAgenda();}
+  levSalvaAgenda();
+  if(c==="sit")levDesenhaFicha();}
 function levRepAdd(g){E._lev.l[g].push({mod:"",total:null,parcela:null,sit:"",atraso:null});levSalvaAgenda();levDesenhaFicha();}
 function levRepDel(g,i){E._lev.l[g].splice(i,1);levSalvaAgenda();levDesenhaFicha();}
 function levTemLetra(s){s=String(s||"").trim();return /[A-Za-zÀ-ÿ]/.test(s)&&!/^n\/?a$/i.test(s);}
@@ -3839,7 +3845,7 @@ function levParecerHTML(paraWord){
   const li=(r,val)=>`<tr><td style="color:#607D8B;padding:3px 10px 3px 0;border-bottom:1px dashed #CBE0EA">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed #CBE0EA;font-family:'DM Mono',Consolas,monospace">${val}</td></tr>`;
   const tb=rows=>!rows.length?`<p style="color:#607D8B;font-size:12px">Nenhum ativo.</p>`
     :`<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${LEV_REP_COLS.map(c=>`<th style="text-align:left;font-size:10px;color:#607D8B;padding:3px 6px 3px 0">${c}</th>`).join("")}</tr>${
-      rows.map(r=>`<tr>${[esc(r.mod||"—"),F(r.total),F(r.parcela),esc(r.sit||"—"),r.sit==="Em atraso"?F(r.atraso):"—"].map(cell=>`<td style="padding:3px 6px 3px 0;border-bottom:1px dashed #CBE0EA">${cell}</td>`).join("")}</tr>`).join("")}</table>`;
+      rows.map(r=>`<tr>${[esc(r.mod||"—"),F(r.total),F(r.parcela),r.sit==="Em impugnação/recurso"?`<b style="color:#8A6D3B">⚖ ${esc(r.sit)}</b>`:esc(r.sit||"—"),r.sit==="Em atraso"?F(r.atraso):(r.sit==="Em impugnação/recurso"&&(r.imp_val!=null||(r.imp_dt||"").trim())?`<b style="color:#C0392B">pagar ${F(r.imp_val??0)}${r.imp_dt?" até "+brData(r.imp_dt):""}</b>`:"—")].map(cell=>`<td style="padding:3px 6px 3px 0;border-bottom:1px dashed #CBE0EA">${cell}</td>`).join("")}</tr>`).join("")}</table>`;
   const tx=id=>((x[id]||"").trim()?`<p style="font-size:13px">${esc(x[id]).replace(/\n/g,"<br>")}</p>`:`<p style="color:#607D8B;font-size:12px">— pendente no levantamento —</p>`);
   const h3=t2=>`<h3 style="font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:#447F98;border-bottom:1px solid #CBE0EA;padding-bottom:4px;margin:16px 0 7px">${t2}</h3>`;
   const h4=t2=>`<div style="font-size:11.5px;color:#607D8B;font-weight:700;margin:9px 0 4px">${t2}</div>`;
@@ -3859,6 +3865,9 @@ function levParecerHTML(paraWord){
     ${h3("3. PGFN")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",F(v.divida_estadual??null))}${li("<b>Dívida global (RFB + PGFN + Estadual)</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
     ${h4("Negociações ativas (dívida suspensa)")}${tb(L.l.neg_pgfn||[])}
+    ${(()=>{const im=[...(L.l.neg_pgfn||[]),...(L.l.parc_rfb||[])].filter(r=>r.sit==="Em impugnação/recurso");if(!im.length)return "";
+      const pr=im.filter(r=>r.imp_val!=null||((r.imp_dt||"").trim()));
+      return `<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚖ Negociação em fase de impugnação/recurso:</b> a dívida segue suspensa enquanto durar a discussão, e o desfecho pode travar ou liberar a transação${pr.length?` — <b style="color:#C0392B">atenção ao prazo: ${pr.map(r=>`pagar ${F(r.imp_val??0)}${r.imp_dt?" até "+brData(r.imp_dt):""}${(r.mod||"").trim()?" ("+esc(r.mod)+")":""}`).join("; ")}</b>. A perda desse prazo pode encerrar a discussão e reativar a cobrança`:""}.</p>`;})()}
     ${h4("Impedimento de transacionar")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Situação",x.x_imped||"—")}${li("Tese da notificação na 3ª parcela",x.x_tese3||"—")}${(x.x_imped==="Aplicado"||(x.imped_queda||"").trim())?li("Data de queda do impedimento",x.imped_queda?brData(x.imped_queda):"—"):""}${(x.x_imped==="Aplicado"||v.parcela_pgfn!=null)?li("Simulação disponível durante o impedimento",v.parcela_pgfn!=null?`entrada ${F(v.entrada_sem??0)} + ${v.n_parcelas_pgfn||"—"}x de ${F(v.parcela_pgfn)}`:"—"):""}</table>
     ${h4("CAPAG")}
