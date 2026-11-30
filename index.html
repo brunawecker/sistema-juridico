@@ -3471,7 +3471,9 @@ function levFichaDef(v){
   return[
    {t:"1 · Dados cadastrais",itens:[
      {id:"x_cpen",tipo:"seg",r:"Cliente utiliza CPEN?",ops:["Sim","Não"]},
-     {id:"cpen",tipo:"date",r:"CPEN — válida até",o:"Certidão de regularidade (emitir e salvar na pasta)",so:()=>E._lev.x.x_cpen==="Sim"||(!E._lev.x.x_cpen&&String(E._lev.x.cpen||"").trim()!=="")}]},
+     {id:"cpen",tipo:"date",r:"CPEN — válida até",o:"Certidão de regularidade (emitir e salvar na pasta)",so:()=>E._lev.x.x_cpen==="Sim"||(!E._lev.x.x_cpen&&String(E._lev.x.cpen||"").trim()!=="")},
+     {id:"x_sit_cnpj",tipo:"seg",r:"Situação cadastral do CNPJ na Receita",ops:["Ativa","Inapta","Suspensa","Baixada"]},
+     {id:"x_sit_cnpj_det",tipo:"txt",r:"Desde quando / detalhe da situação (meses e motivo)",o:"e-CAC / cartão CNPJ",so:()=>["Inapta","Suspensa","Baixada"].includes(E._lev.x.x_sit_cnpj)}]},
    {t:"2 · Receita Federal (conta corrente)",itens:[
      {id:"rfb_simples",tipo:"num",r:"Dívida do Simples Nacional",o:"e-CAC, situação fiscal"},
      {id:"rfb_simples_j",tipo:"num",r:"Simples — juros embutidos no total",o:"e-CAC, detalhamento do débito",so:()=>(E._lev.v.rfb_simples||0)>0},
@@ -3482,6 +3484,8 @@ function levFichaDef(v){
      {id:"rfb_prev",tipo:"num",r:"Previdenciário — CP-SEGUR., CP-PATRONAL etc.",o:"e-CAC, situação fiscal"},
      {id:"rfb_prev_j",tipo:"num",r:"Previdenciário — juros embutidos",o:"e-CAC, detalhamento do débito",so:()=>(E._lev.v.rfb_prev||0)>0},
      {id:"rfb_prev_m",tipo:"num",r:"Previdenciário — multa embutida",o:"e-CAC, detalhamento do débito",so:()=>(E._lev.v.rfb_prev||0)>0},
+     {id:"x_omissoes",tipo:"seg",r:"Há omissões de declaração na Receita?",ops:["Sim","Não"]},
+     {id:"x_omissoes_det",tipo:"txt",r:"Quais declarações e competências omissas (ex.: DCTF 05/2025 e 06/2025; EFD-Contribuições 03/2024)",o:"e-CAC, situação fiscal — bloco de omissões",so:()=>E._lev.x.x_omissoes==="Sim"},
      {tipo:"autoRFB"},
      {id:"parc_rfb",tipo:"rep",r:"Parcelamentos ATIVOS na Receita",o:"e-CAC, parcelamentos"},
      {id:"pedagio_rf",tipo:"num",r:"Simulação de regularização: entrada/pedágio exigido (0 se não houver)",o:"Simulação do parcelamento no e-CAC"},
@@ -3845,9 +3849,10 @@ function levParecerHTML(paraWord){
     <h2 style="font-size:16px;margin:4px 0 2px">Relatório da Situação Fiscal e Plano de Regularização</h2>
     <div style="font-size:11.5px;color:#607D8B;margin-bottom:12px">${L.variante==="COM"?"Cliente com contrato ativo":"Prospecção — sem contrato ativo"} · ${esc(cli.nome)} · ${esc(cli.cnpj)} · gerado do levantamento em ${hoje} por ${esc(E.perfil.nome_sistema)}</div>
     ${h3("1. Dados cadastrais")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${cli.regime?li("Regime tributário",esc(cli.regime)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${cli.regime?li("Regime tributário",esc(cli.regime)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
     ${h3("2. Receita Federal")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Simples Nacional",F(v.rfb_simples??null))}${(v.rfb_simples_j!=null||v.rfb_simples_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_simples_j??0)+" · "+F(v.rfb_simples_m??0)):""}${li("Demais débitos (PIS, COFINS, IRPJ, CSLL…)",F(v.rfb_demais??null))}${(v.rfb_demais_j!=null||v.rfb_demais_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_demais_j??0)+" · "+F(v.rfb_demais_m??0)):""}${li("Previdenciário",F(v.rfb_prev??null))}${(v.rfb_prev_j!=null||v.rfb_prev_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_prev_j??0)+" · "+F(v.rfb_prev_m??0)):""}${li("<b>Total em conta corrente — RFB</b>","<b>"+F(levTotalRFB())+"</b>")}</table>
+    ${x.x_omissoes==="Sim"?`<p style="font-size:13px;background:#FDEBEA;border-left:4px solid #C0392B;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#C0392B">⚠ Omissões de declaração:</b> ${(x.x_omissoes_det||"").trim()?esc(x.x_omissoes_det):"— pendente detalhar —"}. Enquanto houver omissão, a Receita trava a regularização — a entrega dessas declarações antecede a negociação.</p>`:x.x_omissoes==="Não"?`<p style="font-size:12px;color:#607D8B">Sem omissões de declaração na Receita.</p>`:""}
     ${h4("Parcelamentos ativos na Receita")}${tb(L.l.parc_rfb||[])}
     ${h4("Simulação de regularização direta na RFB")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Entrada/pedágio exigido",F(v.pedagio_rf??null))}${li("Parcelamento simulado",v.rfb_sim_parcela!=null?(v.rfb_sim_n||"—")+"x de "+F(v.rfb_sim_parcela):"—")}</table>
