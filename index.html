@@ -3128,7 +3128,7 @@ function desenharCard(t,hist){
     <div style="font-size:11px;color:var(--gray);margin-top:7px">&#128257; <b>Continuar comigo</b>: registre antes um andamento (em "Adicionar andamento") contando o que já fez. Se quiser outro ritmo, ajuste a <b>Frequência</b> em "Atualizar / concluir" antes de clicar. O cartão volta para você na data — só devolva quando tiver tudo.</div></div>`;
   // 📋 checklist de levantamento (Bruna, 23/11/2026, sql/158): o assessor marca
   // os itens enquanto desenvolve; progresso compartilhado (quem marcou fica registrado)
-  if(CHECKLIST_OPS[t.operacao]&&!t._concluida)h+=levBoxHTML(t);
+  if(CHECKLIST_OPS[t.operacao]&&!levFechada(t))h+=levBoxHTML(t);
   else if(CHECKLIST_OPS[t.operacao])h+=`<div class="bloco"><div class="bloco-t">&#128221; Levantamento (tarefa concluída)</div>
     <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">O que o assessor preencheu ficou salvo — baixe os dados crus ou a versão comercial.</div>
     <div class="linha-acao" style="flex-wrap:wrap">
@@ -3248,8 +3248,13 @@ function desenharCard(t,hist){
   ge("m-corpo").innerHTML=h;
   rascunhoLiga("nota-texto","and:"+t.id_tarefa);
   carregarCliExtra(t);carregarDocs(t);carregarProcs(t);
-  if(CHECKLIST_OPS[t.operacao]&&!t._concluida){levCarregar(t);chkVigiaInicia(t);}
+  if(CHECKLIST_OPS[t.operacao]&&!levFechada(t)){levCarregar(t);chkVigiaInicia(t);}
 }
+// 📝 a ficha de levantamento só "fecha" quando a tarefa está concluída DE VERDADE
+// (EM DIA ✅). Caso da Raquel (30/11/2026): impulso nasce AGUARDANDO + data
+// futura, o que o resto do site trata como "em dia por hoje" (_concluida) — e a
+// ficha sumia, impedindo de fazer o parecer. Agora só o EM DIA esconde a ficha.
+function levFechada(t){return String(t.status_tarefa||"").includes("EM DIA");}
 // ===== 📋 checklist de levantamento no card (Bruna, 23/11/2026, sql/158) =====
 function chkBoxHTML(t){
   const v=CHECKLIST_OPS[t.operacao];
@@ -3342,7 +3347,7 @@ function chkVigiaTick(){
 }
 function chkVigiaInicia(t){
   chkVigiaPara();
-  if(!CHECKLIST_OPS[t.operacao]||t._concluida)return;
+  if(!CHECKLIST_OPS[t.operacao]||levFechada(t))return;
   E._chkUlt=Date.now();E._chkVigiaTarefa=t.id_tarefa;
   E._chkVigia=setInterval(chkVigiaTick,30000);
 }
@@ -4437,12 +4442,18 @@ async function salvarRegimeCard(){const c=E._cliCard;
   try{await DB.clienteUpdate(c.id_cliente,{regime:ge("m2-reg").value});}catch(e){toast("Erro: "+e.message,"erro");return;}
   toast("Regime atualizado!","ok");fecharModal2();carregarCliExtra(E.atual);}
 function editarEcacCard(){const c=E._cliCard;if(!c)return;
+  // 🔑 padronizado (30/11/2026): seleção + complemento, igual ao Editar cadastro
+  const ec=ecacSplit(c.e_cac);
   modal2("e-CAC",esc(c.nome),`
-    <input class="fi" id="m2-ecac" placeholder="Ex: 07-95, GOV, Sem acesso" value="${esc(c.e_cac||"")}">
+    <select class="fsel" id="m2-ecacsel" style="width:100%;margin-bottom:6px">
+      <option value=""></option>${ECAC_OPCOES.map(([k,r])=>`<option value="${esc(k)}" ${ec.sel===k?"selected":""}>${esc(r)}</option>`).join("")}
+      <option value="OUTRO" ${ec.sel==="OUTRO"?"selected":""}>Outro (descrever abaixo)</option></select>
+    <input class="fi" id="m2-ecacobs" placeholder="Complemento (opcional): senha, detalhe..." value="${esc(ec.obs)}">
     <button class="btn btp btw" onclick="salvarEcacCard()">&#128190; Salvar no cadastro</button>`);}
 async function salvarEcacCard(){const c=E._cliCard;
-  try{await DB.clienteUpdate(c.id_cliente,{e_cac:ge("m2-ecac").value});}catch(e){toast("Erro: "+e.message,"erro");return;}
-  toast("e-CAC atualizado!","ok");fecharModal2();carregarCliExtra(E.atual);}
+  const v=ecacJunta(ge("m2-ecacsel").value,ge("m2-ecacobs").value);
+  try{await DB.clienteUpdate(c.id_cliente,{e_cac:v});}catch(e){toast("Erro: "+e.message,"erro");return;}
+  c.e_cac=v;toast("e-CAC atualizado!","ok");fecharModal2();carregarCliExtra(E.atual);}
 // pasta do SharePoint do cliente — sugestão da Danielly, 14/09/2026
 // 🧲 link do HubSpot do cliente no card (sugestão do Thiago, 13/10/2026)
 function editarHubspotCard(){const c=E._cliCard;if(!c)return;
@@ -4613,7 +4624,7 @@ async function salvarFreqData(){
   // 24/11/2026 (Bruna): parecer com ficha INCOMPLETA pode ser reagendado sem
   // concluir (ex.: e-CAC não liberado) — mas exige justificativa no histórico
   // E a confirmação de que o assessor JÁ COBROU o cliente pela pendência.
-  if(!t._impulso&&CHECKLIST_OPS[t.operacao]&&!t._concluida&&(dm||check!==t.check_)
+  if(!t._impulso&&CHECKLIST_OPS[t.operacao]&&!levFechada(t)&&(dm||check!==t.check_)
      &&E._lev&&E._lev.tarefa===t.id_tarefa&&!E._lev.legadoOk&&levFaltas()>0){
     const motivo=(prompt("Reagendar o parecer sem concluir: o que está TRAVANDO a conclusão? (obrigatório — vai para o histórico)\n\nEx.: cliente ainda não liberou o e-CAC.")||"").trim();
     if(!motivo){toast("Sem justificativa o parecer não é reagendado.","erro");return;}
@@ -8132,7 +8143,7 @@ async function exportarClientesPlanilhaGo(){
 }
 async function telaClientes(){
   setNav("cli",E.perfil.head_sim?"Gestão de Clientes":"Buscar Clientes"); carregando();
-  E._fSit="TODOS";E._fReg="TODOS";E._fAtivo="TODOS";E._fSN="TODOS";E._fImp="TODOS";E._fUF="TODOS";E._fCid="TODOS";E._fPros="TODOS";E._clPag=0;E._clModo="cli";
+  E._fSit="TODOS";E._fReg="TODOS";E._fAtivo="TODOS";E._fSN="TODOS";E._fImp="TODOS";E._fUF="TODOS";E._fCid="TODOS";E._fPros="TODOS";E._fEcac="TODOS";E._clPag=0;E._clModo="cli";
   if(E._fHead===undefined)E._fHead=escHead()||"TODOS";
   let cs,ops,pns,abs;try{[cs,ops,pns,abs]=await Promise.all([DB.clientes(""),DB.tarefas(),
     DB.prospecNotas().catch(()=>[]),DB.abPedidos().catch(()=>[])]);}catch(e){return erro(e.message);}
@@ -8277,7 +8288,12 @@ function desenhaPills(){
       <option value="MINHA" ${E._fPros==="MINHA"?"selected":""}>&#128210; Com minha anotação</option>
       <option value="SEM" ${E._fPros==="SEM"?"selected":""}>Sem anotação minha</option>
       <option value="VOLTAR" ${E._fPros==="VOLTAR"?"selected":""}>&#9200; Para rever agora</option>
-      ${PROSPEC_STATUS.map(s=>`<option ${E._fPros===s?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
+      ${PROSPEC_STATUS.map(s=>`<option ${E._fPros===s?"selected":""}>${esc(s)}</option>`).join("")}</select>
+    <select class="fsel" onchange="E._fEcac=this.value;E._clPag=0;desenhaClientes()" title="Situação do e-CAC na ficha do cliente — ex.: todos liberados na Villela 07-95, ou todos sem acesso. Entende também o que foi escrito à mão antes da padronização.">
+      <option value="TODOS">&#128273; e-CAC: todos</option>
+      ${ECAC_OPCOES.map(([k,r])=>`<option value="${esc(k)}" ${E._fEcac===k?"selected":""}>${esc(r)}</option>`).join("")}
+      <option value="OUTRO" ${E._fEcac==="OUTRO"?"selected":""}>Outro texto na ficha</option>
+      <option value="SEMINFO" ${E._fEcac==="SEMINFO"?"selected":""}>&#9888; Sem informação</option></select>`;
 }
 function modoClientes(m){
   E._clModo=m;
@@ -8299,7 +8315,8 @@ function cliFiltroSet(){
   const q=(ge("cl-q")?.value||"").trim();
   if(!q&&E._fSit==="TODOS"&&E._fReg==="TODOS"&&E._fAtivo==="TODOS"
     &&E._fSN==="TODOS"&&E._fImp==="TODOS"&&(!E._fHead||E._fHead==="TODOS")
-    &&(!E._fUF||E._fUF==="TODOS")&&(!E._fCid||E._fCid==="TODOS"))return null;
+    &&(!E._fUF||E._fUF==="TODOS")&&(!E._fCid||E._fCid==="TODOS")
+    &&(!E._fEcac||E._fEcac==="TODOS"))return null;
   return new Set((q?filtraLocalClientes(E._clsTodos,q):E._clsTodos).filter(filtroCliente).map(c=>c.id_cliente));
 }
 // 👤 Por Assessor (Bruna, 07/10/2026): tudo que está na mesa de alguém,
@@ -8351,6 +8368,50 @@ function buscaPorOperacao(){
   ge("cl-lista").innerHTML=`<p style="font-size:12px;color:var(--gray);margin-bottom:8px">${f.length} tarefa(s) de "${esc(op)}"${adv?` · advogada <b>${esc(adv)}</b>`:""} em andamento${okCli?` · <b>somando com os filtros de cima</b>`:""}</p>`
     +(f.length?f.map(t=>cardTarefa(t,true)).join(""):`<div class="vazio">Nenhuma${adv?` de ${esc(adv)}`:""}${okCli?" dentro dos filtros escolhidos — limpe os filtros de cima para ver tudo":""}.${dica}</div>`);
 }
+// 🔑 e-CAC padronizado (sugestão da equipe via Bruna, 30/11/2026): no Editar
+// cadastro o campo vira SELEÇÃO (como Regime/CAPAG/UF) + complemento livre
+// (senha, detalhe — o texto antigo do cadastro não se perde: vira complemento).
+// ecacClasse() entende também os 129 textos antigos do banco, então o filtro
+// da lista funciona para TODOS os cadastros sem arrumar um por um.
+const ECAC_OPCOES=[["07-95","Liberado na Villela 07-95 (Apoio e Assessoria)"],
+ ["08-11","Liberado na Villela 08-11 (Controladoria)"],
+ ["02-26","Liberado na Villela 02-26 (Controladoria)"],
+ ["01-45","Liberado na Villela 01-45"],["04-98","Liberado na Villela 04-98"],
+ ["CONTROLADORIA FILIAL","Controladoria filial (CNPJ não anotado)"],
+ ["GOV","GOV (gov.br)"],["CERTIFICADO DIGITAL","Certificado digital"],
+ ["PROCURAÇÃO FÍSICA","Procuração física"],["REGULARIZE","Regularize (PGFN)"],
+ ["SENHA DO CLIENTE","Senha/login do próprio cliente"],
+ ["SOLICITADO","Solicitado — aguardando liberação"],["SEM ACESSO","Sem acesso"]];
+function ecacClasse(v){
+  v=String(v||"").trim();if(!v)return "";
+  const s=semAc(v).toUpperCase(),d=s.replace(/\D/g,"");
+  if(/^(NAO(\s+LIBERADO)?|SEM\s+ACESSO.*|SEM\s+E\s?-?CAC|-)$/.test(s))return "SEM ACESSO";
+  if(/SOLICITAD|AGUARDANDO/.test(s))return "SOLICITADO";
+  if(/07-95/.test(s)||d==="0795"||d==="0007"||d.endsWith("000795"))return "07-95";
+  if(/08-11/.test(s)||d==="0811"||d==="0008"||d==="008"||d.endsWith("000811"))return "08-11";
+  if(/02-26/.test(s)||d==="0226"||d.endsWith("000226"))return "02-26";
+  if(/01-45/.test(s)||d==="0145"||d.endsWith("000145"))return "01-45";
+  if(/04-98/.test(s)||d==="0498"||d.endsWith("000498"))return "04-98";
+  if(/\bGOV\b/.test(s))return "GOV";
+  if(/REGULARIZE/.test(s))return "REGULARIZE";
+  if(/CERTIFICAD|(^|\s)CD(\s|$)/.test(s))return "CERTIFICADO DIGITAL";
+  if(/PROCURACAO/.test(s))return "PROCURAÇÃO FÍSICA";
+  if(/CONTROLADORIA/.test(s))return "CONTROLADORIA FILIAL";
+  if(/SENHA|LOGIN|\bCPF\b/.test(s))return "SENHA DO CLIENTE";
+  return "OUTRO";}
+// separa o que está gravado em {seleção, complemento} — e junta de volta ao salvar
+function ecacSplit(v){
+  v=String(v||"").trim();if(!v)return {sel:"",obs:""};
+  const m=v.match(/^(.+?) · ([\s\S]*)$/);
+  if(m&&ECAC_OPCOES.some(([k])=>k===m[1]))return {sel:m[1],obs:m[2]};
+  if(ECAC_OPCOES.some(([k])=>k===v))return {sel:v,obs:""};
+  const cls=ecacClasse(v);
+  if(!cls)return {sel:"",obs:v};
+  if(cls==="OUTRO")return {sel:"OUTRO",obs:v};
+  return {sel:cls,obs:semAc(v).toUpperCase()===semAc(cls).toUpperCase()?"":v};}
+function ecacJunta(sel,obs){obs=String(obs||"").trim();
+  if(!sel||sel==="OUTRO")return obs;
+  return obs?sel+" · "+obs:sel;}
 // 🔑 e-CAC ao lado do nome na lista de clientes (sugestão da equipe via Bruna,
 // 24/11/2026): mostra o que a ficha diz sobre o e-CAC — normalmente o CNPJ da
 // Villela onde está liberado; cinza quando a ficha diz que NÃO está.
@@ -8395,6 +8456,11 @@ function filtroCliente(c){
       const v=(((E._prosEquipe||{})[c.id_cliente])||[]).find(n=>ehMeuNome(n.autor)&&n.voltar_em);
       if(!v||String(v.voltar_em).slice(0,10)>hojeISO())return false;}
     else{const m2=(E._prosMinha||{})[c.id_cliente];if(!m2||m2.status!==E._fPros)return false;}}
+  // 🔑 filtro por situação do e-CAC (sugestão da equipe, 30/11/2026) — classifica
+  // também os textos antigos, então vale para todos os cadastros
+  if(E._fEcac&&E._fEcac!=="TODOS"){const cls=ecacClasse(c.e_cac);
+    if(E._fEcac==="SEMINFO"){if(cls)return false;}
+    else if(cls!==E._fEcac)return false;}
   return true;
 }
 // 🔍 etiquetas de prospecção na LISTA (26/11/2026): a "caixinha ao lado do
@@ -8725,12 +8791,25 @@ function abDecisoesHtml(){
     ${E._abMeus.map(p=>`<div class="linha-item"><span style="font-size:12.5px">${p.status==="APROVADO"?"&#9989;":"&#128683;"} <b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} — ${p.status==="APROVADO"
         ?`<b style="color:var(--green)">autorizado</b> por ${esc(p.decidido_por||"head")}${p.decidido_dt?" em "+brData(p.decidido_dt):""}${String(p.motivo||"").trim()?` · recado: <i>"${esc(p.motivo)}"</i>`:""}. Lembre: 1ª comunicação no grupo de atendimento do cliente + criar a proposta no sistema em até 5 dias úteis.`
         :`<b style="color:var(--red)">recusado</b> por ${esc(p.decidido_por||"head")}${String(p.motivo||"").trim()?" — motivo: <i>"+esc(p.motivo)+"</i>":""}`}</span>
-      <button class="btn bts btsm" onclick="abVistoUI('${esc(p.id)}')">ok, entendi</button></div>`).join("")}</div>`;
+      <button class="btn bts btsm" onclick="abVistoUI('${esc(p.id)}')">${p.status==="APROVADO"?"ok &#8594; &#128221; lan&#231;ar proposta":"ok, entendi"}</button></div>`).join("")}</div>`;
 }
 async function abVistoUI(id){
+  const p=(E._abMeus||[]).find(x=>x.id===id);
   try{await DB.abVisto(id);}catch(e){}
-  E._abMeus=(E._abMeus||[]).filter(p=>p.id!==id);
+  E._abMeus=(E._abMeus||[]).filter(x=>x.id!==id);
   const b=ge("ab-meus-box");if(b)b.outerHTML=`<div id="ab-meus-box">${abDecisoesHtml()}</div>`;
+  // 📝 sugestão da equipe (30/11/2026): abordagem AUTORIZADA → o "ok" já abre o
+  // Lançar proposta com o cliente selecionado (igual ao gate do parecer).
+  // Fechar o formulário = deixar para depois; o prazo de 5 dias úteis continua.
+  if(p&&p.status==="APROVADO"&&p.id_cliente){
+    await abrirProposta();
+    E._prCli=(E._cli||{})[p.id_cliente]||{id_cliente:p.id_cliente,nome:p.cliente||"",cnpj_cpf:""};
+    if(ge("pr-q"))ge("pr-q").value=E._prCli.nome||"";
+    if(ge("pr-sel"))ge("pr-sel").textContent="✓ "+(E._prCli.nome||"")+" selecionado";
+    const me=E.perfil&&E.perfil.nome_sistema;
+    ["pr-exec","pr-pediu"].forEach(i=>{const el=ge(i);
+      if(el&&me&&[...el.options].some(o=>o.value===me))el.value=me;});
+    toast("Abordagem autorizada → lance a proposta (prazo: 5 dias úteis). Para deixar para depois, é só fechar o formulário.","ok");}
 }
 // esteira TAX: muda o status (grava data + histórico) e atualiza o selo
 async function setTaxCli(id,status){
@@ -9115,7 +9194,10 @@ function toggleEd(id){
     <div><label style="font-size:11px">Regime</label>${sel("regime",REGIMES,c.regime)}</div>
     ${E.perfil.head_sim?`<div style="grid-column:1/-1"><label style="font-size:11px" title="Advogada da carteira — só heads alteram; as tarefas ativas acompanham">&#9878; Head responsável</label>${sel("headcli",["Danielly","Bruna","Eduarda"],String(c.head||"").trim())}</div>`:""}
     <div><label style="font-size:11px">CAPAG</label>${sel("capag",["A","B","C","D","SEM ACESSO","sem ecac"],c.capag)}</div>
-    <div><label style="font-size:11px">e-CAC</label>${inp("e_cac",c.e_cac)}</div>
+    <div><label style="font-size:11px">&#128273; e-CAC</label><select class="fsel" id="ed-ecacsel-${id}" style="width:100%;margin-bottom:6px">
+      <option value=""></option>${ECAC_OPCOES.map(([k,r])=>`<option value="${esc(k)}" ${ecacSplit(c.e_cac).sel===k?"selected":""}>${esc(r)}</option>`).join("")}
+      <option value="OUTRO" ${ecacSplit(c.e_cac).sel==="OUTRO"?"selected":""}>Outro (descrever no complemento)</option></select></div>
+    <div style="grid-column:1/-1"><label style="font-size:11px">&#128273; e-CAC — complemento <span style="font-weight:400">(opcional: senha, detalhe, texto antigo)</span></label>${inp("ecacobs",ecacSplit(c.e_cac).obs)}</div>
     <div style="grid-column:1/-1"><label style="font-size:11px" title="Data em que o impedimento de transacionar SAI/CAI. Para clientes COM tarefa de MS Impedimento, a data continua sendo informada no card da tarefa — este campo é para registrar o impedimento dos demais.">&#9940; Impedimento sai em</label><input type="date" class="fsel" id="ed-impedimento_ate-${id}" value="${esc(String(c.impedimento_ate||"").slice(0,10))}" style="width:100%;margin-bottom:6px">
       ${c.impedimento_ate&&String(c.impedimento_ate).slice(0,10)<hojeISO()?`<div style="font-size:10px;color:var(--green)">&#10003; essa data já passou — o impedimento caiu (pode limpar o campo)</div>`:""}</div>
     <div><label style="font-size:11px">Franqueado</label>${inp("franqueado",c.franqueado)}</div>
@@ -9164,7 +9246,10 @@ async function mesclarCliente(fica,some){
   toast("Cadastros mesclados — registrado no histórico do cliente.","ok");telaClientes();}
 async function salvarCliente(id){
   const g=k=>{const el=ge(`ed-${k}-${id}`);return el?el.value:undefined;};
-  const campos={};["regime","capag","e_cac","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
+  const campos={};["regime","capag","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
+  // 🔑 e-CAC: seleção + complemento viram um valor só (30/11/2026)
+  const ecS=g("ecacsel"),ecO=g("ecacobs");
+  if(ecS!==undefined&&ecO!==undefined)campos.e_cac=ecacJunta(ecS,ecO);
   const impAte=g("impedimento_ate");
   if(impAte!==undefined)campos.impedimento_ate=/^\d{4}-\d{2}-\d{2}$/.test(impAte)?impAte:null;
   campos.vertical=vertValor("edvert-"+id);                 // tipos de contrato (múltiplos)
