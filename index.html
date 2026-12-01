@@ -483,6 +483,15 @@ const RESERVA_DIAS=65;
 const SUPERMES={meses:["2026-11-01","2026-12-01"],ancora:"2026-11-01",label:"SUPERMÊS NOV+DEZ"};
 const ehSupermes=m=>SUPERMES.meses.includes(String(m||"").slice(0,10));
 const mesMetaDe=m=>ehSupermes(m)?SUPERMES.ancora:String(m||"").slice(0,10);
+// Metas INTEGRAIS do Supermês (planilha da campanha; decisão da Bruna,
+// 01/12/2026): a config_metas virou MENSAL (o robô grava mês a mês do painel),
+// então a janela nov+dez usa estes valores fixos — pago na janela × meta
+// integral, e quanto falta p/ fechar o Supermês de cada um. Em jan/27 volta
+// tudo ao mensal e esta tabela sai.
+const SUPERMES_METAS={EQUIPE:1362710.98,HEADS:400000,Madu:321287.73,Malu:203725.29,
+  Ygor:178651.41,Thiago:78355.88,Nicholas:54849.12,"João":70520.29,Laura:32880.85};
+const metaJanelaDe=(nome,fb)=>ehSupermes(hojeISO().slice(0,7)+"-01")&&SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]!=null
+  ?SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]:+(fb||0);
 const mesNaJanela=(x,m)=>ehSupermes(m)?SUPERMES.meses.includes(String(x||"").slice(0,10)):String(x||"").slice(0,10)===String(m||"").slice(0,10);
 const pagsJanela=async m=>ehSupermes(m)?(await Promise.all(SUPERMES.meses.map(x=>DB.comercialPagamentos(x)))).flat():DB.comercialPagamentos(m);
 // campanha: janela 03/11–30/12 e semanas do Bingo (metas do time de APOIO,
@@ -2594,7 +2603,7 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
   const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
   const nCli=new Set(ativas.map(t=>t.id_cliente).filter(Boolean)).size;
   return {nome,acoes,marc,_dez:pddDezHtml(nome),
-    gap:{meta:+(mrow.meta||0),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
+    gap:{meta:metaJanelaDe(nome,mrow.meta),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
 function addDiasISO(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);
   return d.toISOString().slice(0,10);}
 function pddBoxHtml(D){
@@ -6665,8 +6674,8 @@ async function telaCentral(){
   // meta conjunta (EQUIPE) e das HEADS vêm da aba PROJEÇÕES da planilha (robô 5min)
   const mEquipe=metasMes2.find(x=>String(x.pessoa||"").trim()==="EQUIPE");
   const mHeads=metasMes2.find(x=>String(x.pessoa||"").trim()==="HEADS");
-  const metaTot=mEquipe?+mEquipe.meta:metasMes2.filter(x=>!["EQUIPE","HEADS"].includes(String(x.pessoa||"").trim())).reduce((a2,x)=>a2+(+x.meta||0),0);
-  const metaMinha=+((metasMes2.find(x=>String(x.pessoa||"").trim()===eu)||{}).meta||0);
+  const metaTot=metaJanelaDe("EQUIPE",mEquipe?+mEquipe.meta:metasMes2.filter(x=>!["EQUIPE","HEADS"].includes(String(x.pessoa||"").trim())).reduce((a2,x)=>a2+(+x.meta||0),0));
+  const metaMinha=metaJanelaDe(eu,((metasMes2.find(x=>String(x.pessoa||"").trim()===eu)||{}).meta||0));
   const HEADS3=["Bruna","Danielly","Eduarda"];
   const pagoHeads=pagosMes.filter(x=>HEADS3.includes(String(x.credito||"").trim())).reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
   // 🧭 Plano do dia da HEAD (Bruna, 01/12/2026) — a régua completa no topo:
@@ -6675,7 +6684,7 @@ async function telaCentral(){
   // paradas, caminho ticket, ativos sem cuidado e o diário do Nicholas
   E._pddData=null;
   try{const [hdD,marcasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas()]);
-    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{meta:+(mHeads?mHeads.meta:0),pago:pagoHeads});
+    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{meta:metaJanelaDe("HEADS",mHeads?mHeads.meta:0),pago:pagoHeads});
   }catch(e){}
   // 🧠 aprendizado do follow-up: cada head vê só a si; admin vê as três
   const fuAp={};(tm||[]).forEach(r=>{if(String(r.texto||"").indexOf("📞 Follow-up")<0)return;
@@ -6773,7 +6782,7 @@ async function telaCentral(){
       const hj0r=new Date();hj0r.setHours(12,0,0,0);
       const rows=inds.map(m=>{const nome=String(m.pessoa).trim();
         const pago=pagosMes.filter(x=>String(x.credito||"").trim()===nome).reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
-        const meta=+m.meta,atual=pago/passados,prec=Math.max(0,meta-pago)/restam;
+        const meta=metaJanelaDe(nome,m.meta),atual=pago/passados,prec=Math.max(0,meta-pago)/restam;
         // prospecção: proposta NOVA nos últimos 15d (esforço) × paradas 15d+ sem movimento
         const minhasP=(props||[]).filter(p=>loginDe(String(p.responsavel||p.quem_pediu||p.executor||"").trim())===loginDe(nome));
         const novas=minhasP.filter(p=>{const d=_dtLanc(p);return d&&d>=corte15;});
@@ -6790,7 +6799,7 @@ async function telaCentral(){
             <span style="font-size:12px;color:${cor};font-weight:700;white-space:nowrap">${rot}</span></div>`;}).join("")}
         <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
-      :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
+      :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",metaJanelaDe("HEADS",mHeads.meta),pagoHeads)
       :tarjaMeta("MINHA meta",0,pagoMeu)}
     <div id="ct-redir"></div>
     <div id="ct-abord"></div>
@@ -10132,7 +10141,7 @@ async function telaComercial(){
     mProps.forEach(p=>{const v=+(p.valor_mes||0);if(!v)return;
       const d=String(p.data_pagto_prevista||"").slice(0,7);
       if(!d||mesNaJanela(d+"-01",mes)){emNeg+=v;nNeg++;}});
-    const meta=+(mrow.meta||0);
+    const meta=metaJanelaDe(n,mrow.meta);
     const minhasRua=propostasDe(props,n);
     const ruaTotal=minhasRua.reduce((s,p)=>s+(+p.valor_num||0),0);
     const esperado=ruaTotal*TAXA_FECHAMENTO_MERCADO;
