@@ -11218,7 +11218,7 @@ function abrirFeedback(fatoId){
     <div id="fb-res" style="max-height:130px;overflow:auto"></div><div id="fb-sel" style="font-size:12px;color:var(--navy)"></div>
     <div id="fb-tarw" style="display:none"><label style="font-size:11px">Tarefa do cliente (opcional)</label><select class="fsel" id="fb-tar" style="width:100%"></select></div>
     <label style="font-size:11px;margin-top:6px;display:block">O feedback (texto que a pessoa vai ler)</label>
-    <textarea class="fta" id="fb-texto" placeholder="Fato observado + o impacto + o pedido concreto..."></textarea>
+    <textarea class="fta" id="fb-texto" style="min-height:150px" oninput="fbTxGrow(this)" placeholder="Fato observado + o impacto + o pedido concreto..."></textarea>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">
       <div><label style="font-size:11px">Envolvidos no mesmo fato (opcional)</label><input class="fi" id="fb-env" placeholder="ex.: Thiago, Nicholas"></div>
       <div><label style="font-size:11px">Prazo do pedido</label><select class="fsel" id="fb-prazo" style="width:100%">
@@ -11327,7 +11327,7 @@ async function fbIaReescrever(){
     const fin=(js&&js.texto)||tx;
     if(!fin)throw new Error("resposta vazia — tente de novo");
     if(!E._fbOrig)E._fbOrig=anot;   // a anotação original fica guardada no campo "fato"
-    ge("fb-texto").value=fin;
+    ge("fb-texto").value=fin;fbTxGrow(ge("fb-texto"));
     const comp=((js&&js.complementares)||[]).filter(c=>c&&c.texto);
     const box=ge("fb-iacomp");
     if(box)box.innerHTML=comp.length?`<div style="background:#F4F8FD;border-radius:10px;padding:8px 11px;font-size:12px;margin-top:6px">
@@ -11516,6 +11516,9 @@ function etapasParadasCentral(){
       <button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">abrir</button></div>`).join("")}</details></div>`;
 }
 // print → JPEG comprimido em base64 (máx. 1200px) para ir como contexto da IA
+// o quadro de texto cresce p/ caber o feedback inteiro (Bruna, 01/12/2026)
+function fbTxGrow(el){if(!el)return;el.style.height="auto";
+  el.style.height=Math.min(Math.max(150,el.scrollHeight+6),Math.round(window.innerHeight*0.5))+"px";}
 function fbImgB64(file){return new Promise((res,rej)=>{
   const img=new Image();const url=URL.createObjectURL(file);
   img.onload=()=>{try{
