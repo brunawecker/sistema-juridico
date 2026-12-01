@@ -488,7 +488,10 @@ const mesMetaDe=m=>ehSupermes(m)?SUPERMES.ancora:String(m||"").slice(0,10);
 // então a janela nov+dez usa estes valores fixos — pago na janela × meta
 // integral, e quanto falta p/ fechar o Supermês de cada um. Em jan/27 volta
 // tudo ao mensal e esta tabela sai.
-const SUPERMES_METAS={EQUIPE:1362710.98,HEADS:400000,Madu:321287.73,Malu:203725.29,
+// EQUIPE no patamar de 115% (degrau máximo da campanha — decisão da Bruna,
+// 01/12/2026): o que faltar DESSA meta é responsabilidade das heads, em
+// partes iguais entre as 3 (a produção própria de cada uma é só informativa).
+const SUPERMES_METAS={EQUIPE:1567117.63,HEADS:400000,Madu:321287.73,Malu:203725.29,
   Ygor:178651.41,Thiago:78355.88,Nicholas:54849.12,"João":70520.29,Laura:32880.85};
 const metaJanelaDe=(nome,fb)=>ehSupermes(hojeISO().slice(0,7)+"-01")&&SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]!=null
   ?SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]:+(fb||0);
@@ -2619,9 +2622,9 @@ function pddBoxHtml(D){
   const feitas=D.acoes.filter(a=>D.marc[a.ch]).length;
   return `<div class="painel" id="${D._boxId||"pdd-box"}" style="border-left:4px solid var(--roxo)">
     <div class="bloco-t" style="color:var(--roxo)">${D._titulo||"🧭 PLANO DO DIA — COMERCIAL (piloto)"} · ${feitas}/${D.acoes.length} tratadas</div>
-    <div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
+    ${D._gapHtml||`<div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
       Meta do Supermês: <b style="font-family:'DM Mono',monospace">${F(g.pago)}</b> de ${F(g.meta)} — faltam <b style="font-family:'DM Mono',monospace">${F(falta)}</b>
-      · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · ${D._cart||`👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)`}</div>
+      · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · ${D._cart||`👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)`}</div>`}
     ${D._dez||""}
     ${D.acoes.length?D.acoes.map(a=>`<div style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border);border-left:3px solid ${a.cor};border-radius:9px;padding:8px 10px;margin-bottom:6px;background:#fff">
       <span style="font-size:15px">${a.ico}</span>
@@ -2738,9 +2741,15 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       why:"O fim de dia dele grava cada contato — silêncio também é dado.",bt:""});}
   const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
   const nCart=(cls||[]).filter(c=>String(c.head||"").trim()===eu&&c.situacao==="OFICIAL").length;
+  // regra da Bruna (01/12): o que faltar da EQUIPE (meta 115%) é das heads,
+  // dividido igualmente pelas 3 — produção própria é informativa
+  const gapHtml=extra?`<div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
+    🎯 Falta da EQUIPE (meta 115%: ${fmtR$(extra.metaEq||0)}): <b style="font-family:'DM Mono',monospace">${fmtR$(extra.faltaEq||0)}</b>
+    → <b>sua parte: <span style="font-family:'DM Mono',monospace">${fmtR$(extra.cota||0)}</span></b> (cobrada igualmente das 3)
+    · sua produção na janela: ${fmtR$(extra.pagoMeu||0)} · na rua: <b>${fmtR$(ruaV)}</b> em ${rua.length} proposta(s) · 🏢 carteira: <b>${nCart}</b> cliente(s)</div>`:null;
   return {nome:eu,acoes,marc,_titulo:"🧭 PLANO DO DIA — SUA CARTEIRA",_dez:pddDezHtml(eu),
-    _cart:`🏢 sua carteira: <b>${nCart}</b> cliente(s) oficiais`,
-    gap:{meta:+(extra&&extra.meta||0),pago:+(extra&&extra.pago||0),ruaV,nRua:rua.length,nCli:0,nT:0}};}
+    _gapHtml:gapHtml,_cart:`🏢 sua carteira: <b>${nCart}</b> cliente(s) oficiais`,
+    gap:{meta:0,pago:0,ruaV,nRua:rua.length,nCli:0,nT:0}};}
 // ---------- 📱 fim de dia do Nicholas (Bruna, 01/12) ----------
 function fimDiaBoxHtml(){
   const n=(E._fimProps||[]).length;
@@ -6684,7 +6693,8 @@ async function telaCentral(){
   // paradas, caminho ticket, ativos sem cuidado e o diário do Nicholas
   E._pddData=null;
   try{const [hdD,marcasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas()]);
-    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{meta:metaJanelaDe("HEADS",mHeads?mHeads.meta:0),pago:pagoHeads});
+    const faltaEq=Math.max(0,metaTot-pagoTot);
+    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{faltaEq,cota:faltaEq/3,pagoMeu,metaEq:metaTot});
   }catch(e){}
   // 🧠 aprendizado do follow-up: cada head vê só a si; admin vê as três
   const fuAp={};(tm||[]).forEach(r=>{if(String(r.texto||"").indexOf("📞 Follow-up")<0)return;
@@ -6798,9 +6808,12 @@ async function telaCentral(){
               <span style="font-size:11px">${r.nNovas?`&#128221; <b>${r.nNovas}</b> proposta(s) nova(s) nos últimos 15d (${fmtR$(r.novasV)})`:`<b style="color:#B45309">&#128221; sem proposta nova há 15d+</b>`}${r.nParadas?` · <b style="color:var(--red)">&#9888; ${r.nParadas} parada(s) 15d+ sem movimento</b>`:""}</span></span>
             <span style="font-size:12px;color:${cor};font-weight:700;white-space:nowrap">${rot}</span></div>`;}).join("")}
         <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
-    ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
-      :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",metaJanelaDe("HEADS",mHeads.meta),pagoHeads)
-      :tarjaMeta("MINHA meta",0,pagoMeu)}
+    ${`<div class="painel"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+        <div class="bloco-t">&#127919; RESPONSABILIDADE DAS HEADS — o que faltar da EQUIPE é de vocês três, em partes iguais</div>
+        <span style="font-size:12.5px">falta <b style="color:var(--amber)">${fmtR$(Math.max(0,metaTot-pagoTot))}</b> da equipe (meta 115%)
+        → <b style="color:var(--navy)">${fmtR$(Math.max(0,metaTot-pagoTot)/3)} cada</b>
+        <span style="color:var(--gray)">· produção própria: Bruna ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Bruna").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))} · Danielly ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Danielly").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))} · Eduarda ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Eduarda").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))}</span></span></div>
+        <div class="cap" style="margin-top:5px"><div style="width:${Math.min(100,Math.round(pagoTot/Math.max(1,metaTot)*100))}%;background:var(--navy)"></div></div></div>`}
     <div id="ct-redir"></div>
     <div id="ct-abord"></div>
     <div id="ct-corr"></div>
