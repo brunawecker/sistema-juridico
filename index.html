@@ -1010,6 +1010,10 @@ const S = {
   async prospecNotas(){return okS(await supa.from("prospeccao_notas").select("*").order("criado",{ascending:false}).limit(4000))||[];},
   async prospecNotaAdd(d){okS(await supa.from("prospeccao_notas").insert(d));return{ok:true};},
   async abPedidos(){return okS(await supa.from("abordagem_pedidos").select("*").order("criado",{ascending:false}).limit(1000))||[];},
+  async planoBase(pessoa){return okS(await supa.rpc("plano_dia_base",{p_pessoa:pessoa||null}));},
+  async planoMarcas(){return okS(await supa.from("plano_dia_marcas").select("*").eq("dia",hojeISO()))||[];},
+  async planoMarcar(chave,status,motivo){okS(await supa.rpc("plano_dia_marcar",{p_chave:chave,p_status:status||"",p_motivo:motivo||""}));return{ok:true};},
+  async planoBoletos(pessoa){return okS(await supa.rpc("plano_dia_boletos",{p_pessoa:pessoa||null}))||[];},
   async abPedir(idc,op,obs){return okS(await supa.rpc("abordagem_pedir",{p_id_cliente:idc,p_operacao:op,p_obs:obs||""}));},
   async abDecidir(id,aprovar,motivo){return okS(await supa.rpc("abordagem_decidir",{p_id:id,p_aprovar:aprovar,p_motivo:motivo||""}));},
   async abVisto(id){return okS(await supa.rpc("abordagem_visto",{p_id:id}));},
@@ -2468,6 +2472,132 @@ async function carregarFinanceiro(){
     E._bilMap=m;}catch(e){E._bilMap={};}
 }
 
+// ============ 🧭 PLANO DO DIA COMERCIAL — piloto (Bruna, 01/12/2026) ========
+// Até ~6 ações comerciais escolhidas pelo sistema, com motivo e botão.
+// Piloto: Madu (reunião guiada do início ao fim); depois Malu, Thiago e Ygor,
+// um por vez. Nicholas terá o "fim de dia" próprio; Raquel/João/Laura são
+// apoio operacional e ficam FORA da régua comercial. Régua da cobrança
+// (Bruna, 01/12): boleto a ≤5 dias → atualizar o andamento no card ANTES;
+// vence HOJE → lembrar o cliente; VENCIDO → cobrar todo dia até pagar —
+// sempre por quem tem tarefa ativa com o cliente (sem tarefa → head).
+const PLANO_PILOTO=["Madu"];
+const pddRespDe=p=>loginDe(String(p.responsavel||p.quem_pediu||p.executor||"").trim());
+function pddDiasMov(p){const u=ultMovProp(p);if(!u)return null;
+  const hj=new Date();hj.setHours(12,0,0,0);return Math.round((hj-u)/86400000);}
+async function planoDiaDados(nome){
+  const mes=hojeISO().slice(0,7)+"-01";
+  const [props,pags,metas,base,marcas,bolsRaw]=await Promise.all([
+    DB.propostas().catch(()=>[]),pagsJanela(mes).catch(()=>[]),
+    DB.metasMes(mesMetaDe(mes)).catch(()=>[]),
+    DB.planoBase(nome).catch(()=>null),DB.planoMarcas().catch(()=>[]),
+    DB.planoBoletos(nome).catch(()=>[])]);
+  let ats=E._todasBanco;if(!ats||!ats.length){try{ats=await DB.tarefas();}catch(e){ats=[];}}
+  const ativas=(ats||[]).filter(t=>t.id_tarefa&&loginDe(t.assessor||"")===nome
+    &&!t._concluida&&!t._delegada&&!/DELEGADA/i.test(t.status_tarefa||""));
+  return montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw);}
+function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
+  const hjISO=hojeISO(),F=fmtR$;
+  const minhas=(props||[]).filter(p=>pddRespDe(p)===nome);
+  const rua=minhas.filter(propNaRua);
+  const marc={};(marcas||[]).forEach(m=>{if(loginDe(m.pessoa)===nome)marc[m.chave]=m;});
+  const acoes=[];
+  // 💳 aprovada e sem pagar 7d+ — dinheiro parado no caixa
+  rua.filter(p=>/aguardando pagamento/i.test(p.status||"")).forEach(p=>{
+    const d=pddDiasMov(p);if(d==null||d<7)return;
+    acoes.push({ch:"pg:"+p.id_proposta,ico:"💳",cor:"var(--red)",
+      t:`<b>${esc(p.cliente)}</b> — aprovada e <b>aguardando pagamento há ${d} dias</b> (${F(+p.valor_num||0)})`,
+      why:"Negócio já ganho parado no caixa — cobrar o boleto é o maior retorno por minuto do dia.",
+      bt:`<button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(p.id_proposta)})'>abrir proposta</button>`});});
+  // 💰 cobrança pelo financeiro — vem do servidor (plano_dia_boletos): SÓ os
+  // boletos em aberto dos clientes com tarefa ativa do alvo. Dedup (a planilha
+  // repete parcela) por cliente+venc+valor.
+  const vistos=new Set();
+  const bols=(bolsRaw||[]).filter(b=>{const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+    if(vistos.has(k))return false;vistos.add(k);return true;});
+  const bPre=bols.filter(b=>b.venc>hjISO);
+  const bHoje=bols.filter(b=>b.venc===hjISO);
+  const bVenc=bols.filter(b=>b.venc<hjISO).sort((a,b)=>b.venc.localeCompare(a.venc));
+  const liB=(arr,max)=>arr.slice(0,max).map(b=>
+    `<div style="font-size:12px;margin-top:2px">• <b>${esc(b.cliente)}</b> — ${F(+b.valor||0)} · vence ${brData(b.venc)}
+      ${b.id_tarefa?`<button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(b.id_tarefa)})'>abrir tarefa</button>`:""}</div>`).join("")
+    +(arr.length>max?`<div style="font-size:11px;color:var(--gray)">… e mais ${arr.length-max} (mais antigos)</div>`:"");
+  if(bVenc.length)acoes.push({ch:"cb:venc",ico:"🔴",cor:"var(--red)",
+    t:`<b>${bVenc.length} boleto(s) VENCIDO(s)</b> de clientes com tarefa ativa com você — cobrar hoje (e todo dia, até pagar)`+liB(bVenc,4),
+    why:"Regra da banca: quem tem a tarefa ativa cobra o próprio cliente. Amanhã a ação volta se continuar em aberto.",bt:""});
+  if(bHoje.length)acoes.push({ch:"cb:hoje",ico:"💰",cor:"var(--amber)",
+    t:`<b>Boleto vence HOJE</b> — lembrar o cliente junto do follow-up`+liB(bHoje,4),
+    why:"Lembrete no dia evita o atraso e mostra atenção — melhor que cobrar depois.",bt:""});
+  if(bPre.length)acoes.push({ch:"cb:pre",ico:"📂",cor:"var(--navy)",
+    t:`<b>Boleto chega em até 5 dias</b> — atualize o andamento do trabalho no card ANTES da cobrança`+liB(bPre,4),
+    why:"Cliente que vê o trabalho andando paga sem dor — o andamento vem antes do boleto.",bt:""});
+  // 📞 top 2 paradas por VALOR (3d+ sem movimento, fora as de pagamento)
+  const par=rua.filter(p=>!/aguardando pagamento/i.test(p.status||""))
+    .map(p=>({p,d:pddDiasMov(p)})).filter(x=>x.d!=null&&x.d>=3)
+    .sort((a,b)=>(+b.p.valor_num||0)-(+a.p.valor_num||0)).slice(0,2);
+  if(par.length)acoes.push({ch:"fu:dia",ico:"📞",cor:"var(--amber)",
+    t:`<b>Retomar hoje as maiores paradas:</b> `+par.map(x=>`<b>${esc(x.p.cliente)}</b> ${F(+x.p.valor_num||0)} (${x.d}d parada)`).join(" · "),
+    why:"Fechar o que já está na rua vale mais que abrir frente nova — e a reserva de 65 dias corre contra você.",
+    bt:par.map(x=>`<button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(x.p.id_proposta)})'>${esc(String(x.p.cliente||"").split(" ")[0])}</button>`).join(" ")});
+  // 🔥 abordagens AUTORIZADAS ainda sem proposta
+  const aut=(base&&base.autorizadas)||[];
+  if(aut.length)acoes.push({ch:"ab:dia",ico:"🔥",cor:"var(--roxo)",
+    t:`<b>Autorizadas paradas sem proposta (${aut.length}):</b> `+aut.slice(0,3).map(a=>`<b>${esc(a.nome)}</b> <span style="color:var(--gray);font-size:11px">(${esc(String(a.status||"").replace("✅ Autorizado abordar","").trim())} · ${a.dias}d)</span>`).join(" · ")+(aut.length>3?` … e mais ${aut.length-3}`:""),
+    why:"A head já autorizou e o cliente ainda não foi abordado — autorização parada é fila andando para trás.",
+    bt:aut.slice(0,3).map(a=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(a.id_cliente)});telaClientes()'>abrir ${esc(String(a.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // 🔁 reativação do dia — 2 inativos livres (PE paga sem PI primeiro)
+  const rea=(base&&base.reativacao)||[];
+  if(rea.length)acoes.push({ch:"re:dia",ico:"🔁",cor:"var(--roxo)",
+    t:`<b>Reativação do dia:</b> `+rea.map(r=>`<b>${esc(r.nome)}</b> <span style="color:var(--gray);font-size:11px">(${r.pe_sem_pi?"PE paga, nunca virou PI · ":""}${esc(r.motivo)})</span>`).join(" · "),
+    why:`Reaquecer inativo custa menos que conquistar novo — a fila tem ${base?base.n_fila:"?"} livres e o sistema entrega 2 por dia.`,
+    bt:rea.map(r=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(r.id_cliente)});telaClientes()'>abrir ${esc(String(r.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // cabeçalho: a conta da meta
+  const mrow=(metas||[]).find(m=>m.pessoa===nome)||{};
+  const pago=(pags||[]).filter(p=>p.credito===nome&&p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0);
+  const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
+  const nCli=new Set(ativas.map(t=>t.id_cliente).filter(Boolean)).size;
+  return {nome,acoes,marc,gap:{meta:+(mrow.meta||0),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
+function addDiasISO(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);
+  return d.toISOString().slice(0,10);}
+function pddBoxHtml(){
+  const D=E._pddData;if(!D||!D.acoes)return "";
+  const F=fmtR$,ro=!!D._readonly,g=D.gap,falta=Math.max(0,g.meta-g.pago);
+  const btsDe=a=>{const m=D.marc[a.ch];
+    if(m)return `<span class="tag ${m.status==="FEITO"?"tek":"tm"}">${m.status==="FEITO"?"feito ✓":"não se aplica"}</span>
+      ${m.motivo?`<span style="font-size:11px;color:var(--gray)">${esc(m.motivo)}</span>`:""}
+      ${ro?"":`<button class="btn bts btsm" style="padding:2px 8px" onclick='pddMarcar(${JSON.stringify(a.ch)},"")'>desfazer</button>`}`;
+    return ro?`<span class="tag tda">em aberto</span>`
+      :`<button class="btn btg btsm" onclick='pddMarcar(${JSON.stringify(a.ch)},"FEITO")'>feito ✓</button>
+       <button class="btn bts btsm" onclick='pddMarcar(${JSON.stringify(a.ch)},"NA")'>não se aplica</button>`;};
+  const feitas=D.acoes.filter(a=>D.marc[a.ch]).length;
+  return `<div class="painel" id="pdd-box" style="border-left:4px solid var(--roxo)">
+    <div class="bloco-t" style="color:var(--roxo)">🧭 PLANO DO DIA — COMERCIAL (piloto) · ${feitas}/${D.acoes.length} tratadas</div>
+    <div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
+      Meta do Supermês: <b style="font-family:'DM Mono',monospace">${F(g.pago)}</b> de ${F(g.meta)} — faltam <b style="font-family:'DM Mono',monospace">${F(falta)}</b>
+      · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · 👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)</div>
+    ${D.acoes.length?D.acoes.map(a=>`<div style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border);border-left:3px solid ${a.cor};border-radius:9px;padding:8px 10px;margin-bottom:6px;background:#fff">
+      <span style="font-size:15px">${a.ico}</span>
+      <div style="min-width:0;flex:1">
+        <div style="font-size:13px">${a.t}</div>
+        <div style="font-size:11px;color:var(--gray);margin-top:2px">${a.why}</div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center">${a.bt||""} ${btsDe(a)}</div>
+      </div></div>`).join("")
+      :`<div style="font-size:12.5px;color:var(--green)">🎉 Nada pendente na régua comercial hoje.</div>`}
+    <div style="font-size:10px;color:var(--gray)">O sistema escolhe as poucas ações de maior impacto — "não se aplica" pede o porquê e ensina a régua. Piloto acompanhado pela Bruna.</div></div>`;}
+async function pddMarcar(ch,st){
+  let motivo="";
+  if(st==="NA"){motivo=prompt("Por que não se aplica? (uma linha — é isso que ensina a régua)")||"";
+    if(!motivo.trim())return;}
+  try{await DB.planoMarcar(ch,st,motivo);}catch(e){return toast(e.message,"erro");}
+  const D=E._pddData;if(!D)return;
+  if(st)D.marc[ch]={status:st,motivo:motivo.trim()};else delete D.marc[ch];
+  const b=ge("pdd-box");if(b)b.outerHTML=pddBoxHtml();}
+async function planoDiaModal(nome){
+  toast("Montando o plano de "+nome+"…");
+  let D;try{D=await planoDiaDados(nome);}catch(e){return toast(e.message,"erro");}
+  D._readonly=loginDe(nome)!==loginDe(E.perfil.nome_sistema);
+  E._pddData=D;
+  modal2(`<h3 style="margin:0 0 8px">🧭 Plano do dia — ${esc(nome)}</h3>${pddBoxHtml()}
+    <div style="font-size:11px;color:var(--gray)">Visão da head (somente leitura${D._readonly?"":" — este é o seu próprio plano"}). As marcações são de ${esc(nome)}.</div>`);}
 // ======================================================= TELA: MINHAS
 // ================= MOTOR DO PLANO DO DIA — régua ÚNICA =================
 // Calcula o dia de QUALQUER assessor exatamente como a tela da pessoa
@@ -2623,6 +2753,10 @@ async function telaMinhas(){
     <div style="font-size:13px;line-height:1.5">Seu dia inteiro é uma tarefa só: <b>ajustar a planilha do próximo mês, conferir os pagamentos e enviar os boletos</b>. As demais tarefas estão seguras na fila e a agenda do dia está travada — tudo libera na hora em que você clicar <b>"&#9989; Finalizei o fechamento"</b> dentro do card abaixo.</div></div>`;
   h+=fbBoxHtml();
   h+=`<div id="ab-meus-box">${abDecisoesHtml()}</div>`;
+  // 🧭 plano do dia comercial — piloto (Bruna, 01/12/2026)
+  E._pddData=null;
+  if(PLANO_PILOTO.includes(nome)){try{E._pddData=await planoDiaDados(nome);}catch(e){}}
+  h+=pddBoxHtml();
   const pctCor=pct>90?"var(--red)":pct>70?"var(--amber)":"var(--green)";
   h+=`<div class="painel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
     <b style="color:var(--navy)">&#128202; Capacidade do dia</b>
@@ -6054,6 +6188,7 @@ async function telaDiario(dia){
         <div style="padding:6px 10px">
         ${corrV.length?`<div style="font-size:11px;font-weight:700;color:var(--red);margin-bottom:3px">&#9999; Correções vencidas na mesa dele(a)</div>`
           +corrV.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${esc(t.cliente)} · ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">de ${esc(t.assessor||"")}</span></span><span class="tdy ov">${-t._corrRetDias}d</span></div>`).join(""):""}
+        ${PLANO_PILOTO.includes(n)?`<button class="btn btx btsm" style="margin-bottom:6px" onclick="planoDiaModal('${n}')">&#129517; Plano do dia comercial (piloto)</button>`:""}
         <div style="font-size:11px;font-weight:700;color:var(--navy);margin-bottom:3px">Cobrado para hoje</div>
         ${p.plano.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${t._urg===0?"&#9888;&#65039; ":t._urg===0.5?"&#128204; ":t._urg===1?"&#9889; ":""}${esc(t.cliente)} · ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">&#9201;${t._tempo}min</span></span>${atrasoDias(t)>0?`<span class="tdy ov">${atrasoDias(t)}d atraso</span>`:""}</div>`).join("")||'<div style="font-size:12px;color:var(--gray);padding:4px 0">nada além dos blocos fixos</div>'}
         ${p.fila.length?`<div style="font-size:11px;font-weight:700;color:var(--gray);margin:6px 0 3px">Na fila — não coube no dia (${p.fila.length}, mais atrasada primeiro)</div>`+
