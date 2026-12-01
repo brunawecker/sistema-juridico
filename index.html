@@ -6789,7 +6789,6 @@ async function telaCentral(){
               <span style="font-size:11px">${r.nNovas?`&#128221; <b>${r.nNovas}</b> proposta(s) nova(s) nos últimos 15d (${fmtR$(r.novasV)})`:`<b style="color:#B45309">&#128221; sem proposta nova há 15d+</b>`}${r.nParadas?` · <b style="color:var(--red)">&#9888; ${r.nParadas} parada(s) 15d+ sem movimento</b>`:""}</span></span>
             <span style="font-size:12px;color:${cor};font-weight:700;white-space:nowrap">${rot}</span></div>`;}).join("")}
         <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
-    ${bingoSupermesHtml(mesISO,pags)}
     ${metaMinha?tarjaMeta("MINHA meta",metaMinha,pagoMeu)
       :mHeads?tarjaMeta("Meta das HEADS — conjunta de vocês três",+mHeads.meta,pagoHeads)
       :tarjaMeta("MINHA meta",0,pagoMeu)}
