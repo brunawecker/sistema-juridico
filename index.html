@@ -2481,7 +2481,38 @@ async function carregarFinanceiro(){
 // (Bruna, 01/12): boleto a ≤5 dias → atualizar o andamento no card ANTES;
 // vence HOJE → lembrar o cliente; VENCIDO → cobrar todo dia até pagar —
 // sempre por quem tem tarefa ativa com o cliente (sem tarefa → head).
-const PLANO_PILOTO=["Madu"];
+const PLANO_PILOTO=["Madu","Malu","Ygor","Thiago"]; // GPS comercial (Bruna, 01/12)
+// ===== Plano de ação individual DEZ/26 (PDF da Bruna, 01/12/2026) =========
+// REGRA MÁXIMA: assessores focam INADIMPLENTES e NÃO PAGANTES (inativos);
+// heads focam PAGANTES e os com PE paga ainda sem PI (rentabilizar).
+const PLANO_DEZ={
+  Bruna:["9 negócios novos/mês (depender menos de fechamento grande)","cobrar os R$ 66 mil vencidos de nov","converter 4 dos 10 novos sem PI","levar ao time o modelo HT + êxito"],
+  Danielly:["ticket R$ 4,8 mil — vender HT junto com o êxito","recompor 35 clientes pagantes (nov: 19)","cobrar os R$ 52,2 mil vencidos","converter 3 dos 6 novos só PE"],
+  Eduarda:["manter 9–11 negócios novos/mês sem apoio","conduzir os 46 novos sem PI (alvo: 17 conversões)","criar recorrência própria (HT mensal)","cobrar os R$ 40,2 mil vencidos"],
+  Madu:["voltar a 7+ negócios novos/mês","recompor 18 clientes pagantes (nov: 12)","cobrar os R$ 27,9 mil vencidos"],
+  Malu:["manter 10 negócios novos/mês","recuperar a conversão (nov: 61%)","reduzir a dependência de clientes grandes"],
+  Ygor:["plano de cobrança do vencido (~R$ 13 mil)","elevar o ticket combinando HT ao êxito","recompor 25 clientes pagantes (nov: 16)"],
+  Thiago:["elevar o ticket acima de R$ 1,8 mil","retomar fechamentos sem assessor","cobrar os R$ 4,1 mil vencidos"],
+  Nicholas:["sustentar o ticket de nov (R$ 3,3 mil)","manter 5+ negócios sem assessor/mês","elevar a conversão acima de 85%"]};
+// calendário de dezembro: 03/12 meio expediente · 18/12 Villela Day ·
+// 24-25 e 31/12-01/01 sem expediente · férias da plataforma 3.7
+const DEZ_SEM_EXP=["2026-12-18","2026-12-24","2026-12-25","2026-12-31","2027-01-01"];
+const FERIAS_DEZ={Malu:"2026-12-19",João:"2026-12-21",Thiago:"2026-12-21",Madu:"2026-12-28",Raquel:"2026-12-29"};
+function diasUteisDez(nome){
+  const ini=hojeISO()>"2026-12-01"?hojeISO():"2026-12-01";
+  const fim=FERIAS_DEZ[nome]||"2026-12-31";
+  let n=0;const d=new Date(ini+"T12:00:00");
+  while(d.toISOString().slice(0,10)<fim&&d.toISOString().slice(0,10)<="2026-12-30"){
+    const iso=d.toISOString().slice(0,10),dow=d.getDay();
+    if(dow>=1&&dow<=5&&!DEZ_SEM_EXP.includes(iso))n+=(iso==="2026-12-03"?0.5:1);
+    d.setDate(d.getDate()+1);}
+  return {n,ferias:FERIAS_DEZ[nome]||null};}
+function pddDezHtml(nome){
+  const p=PLANO_DEZ[nome];if(!p)return "";
+  const u=diasUteisDez(nome);
+  return `<div style="background:var(--amber-lt);border:1px solid #F0E2BD;border-radius:9px;padding:8px 11px;font-size:12px;margin-bottom:8px">
+    <b style="color:#7F6000">🎯 Seu plano de dezembro</b> <span style="color:var(--gray)">(plano de ação 01/12${u.ferias?` · <b>${u.n} dia(s) útil(eis) até suas férias em ${brData(u.ferias)}</b>`:` · ${u.n} dia(s) útil(eis) no mês`})</span>:
+    ${p.map(x=>`<span style="white-space:nowrap">• ${esc(x)}</span>`).join(" ")}</div>`;}
 const pddRespDe=p=>loginDe(String(p.responsavel||p.quem_pediu||p.executor||"").trim());
 function pddDiasMov(p){const u=ultMovProp(p);if(!u)return null;
   const hj=new Date();hj.setHours(12,0,0,0);return Math.round((hj-u)/86400000);}
@@ -2552,12 +2583,18 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
     t:`<b>Reativação do dia:</b> `+rea.map(r=>`<b>${esc(r.nome)}</b> <span style="color:var(--gray);font-size:11px">(${r.pe_sem_pi?"PE paga, nunca virou PI · ":""}${esc(r.motivo)})</span>`).join(" · "),
     why:`Reaquecer inativo custa menos que conquistar novo — a fila tem ${base?base.n_fila:"?"} livres e o sistema entrega 2 por dia.`,
     bt:rea.map(r=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(r.id_cliente)});telaClientes()'>abrir ${esc(String(r.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // REGRA MÁXIMA (Bruna, 01/12 — plano de ação dez/26): assessor foca
+  // INADIMPLENTE e NÃO PAGANTE primeiro → vencidos, vence hoje, fechado sem
+  // pagar, reativação; só depois follow-up/autorizadas, e o pré-boleto junto
+  const rk=a=>a.ch==="cb:venc"?1:a.ch==="cb:hoje"?2:String(a.ch).indexOf("pg:")===0?3:a.ch==="cb:pre"?4:a.ch==="re:dia"?5:a.ch==="fu:dia"?6:7;
+  acoes.sort((a,b)=>rk(a)-rk(b));
   // cabeçalho: a conta da meta
   const mrow=(metas||[]).find(m=>m.pessoa===nome)||{};
   const pago=(pags||[]).filter(p=>p.credito===nome&&p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0);
   const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
   const nCli=new Set(ativas.map(t=>t.id_cliente).filter(Boolean)).size;
-  return {nome,acoes,marc,gap:{meta:+(mrow.meta||0),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
+  return {nome,acoes,marc,_dez:pddDezHtml(nome),
+    gap:{meta:+(mrow.meta||0),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
 function addDiasISO(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);
   return d.toISOString().slice(0,10);}
 function pddBoxHtml(D){
@@ -2576,6 +2613,7 @@ function pddBoxHtml(D){
     <div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
       Meta do Supermês: <b style="font-family:'DM Mono',monospace">${F(g.pago)}</b> de ${F(g.meta)} — faltam <b style="font-family:'DM Mono',monospace">${F(falta)}</b>
       · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · ${D._cart||`👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)`}</div>
+    ${D._dez||""}
     ${D.acoes.length?D.acoes.map(a=>`<div style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border);border-left:3px solid ${a.cor};border-radius:9px;padding:8px 10px;margin-bottom:6px;background:#fff">
       <span style="font-size:15px">${a.ico}</span>
       <div style="min-width:0;flex:1">
@@ -2620,7 +2658,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     t:`<b>Rentabilizar — ${pe.length} cliente(s) da sua carteira com entrada paga e sem PI:</b> `
       +pe.slice(0,4).map(c=>`<b>${esc(c.nome)}</b>${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}`).join(" · ")
       +(pe.length>4?` … e mais ${pe.length-4}`:""),
-    why:"Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.",
+    why:`Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — para contar na linha HEADS, conduza sem apoio${({Bruna:" · alvo de dezembro: 4 conversões",Danielly:" · alvo de dezembro: 3 conversões",Eduarda:" · alvo de dezembro: 17 conversões"})[eu]||""}. Depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.`,
     bt:pe.slice(0,3).map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
   // 2) 💳 negócio ganho sem pagar (da própria rua)
   rua.filter(p=>/aguardando pagamento/i.test(p.status||"")).forEach(p=>{
@@ -2679,7 +2717,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       why:"O fim de dia dele grava cada contato — silêncio também é dado.",bt:""});}
   const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
   const nCart=(cls||[]).filter(c=>String(c.head||"").trim()===eu&&c.situacao==="OFICIAL").length;
-  return {nome:eu,acoes,marc,_titulo:"🧭 PLANO DO DIA — SUA CARTEIRA",
+  return {nome:eu,acoes,marc,_titulo:"🧭 PLANO DO DIA — SUA CARTEIRA",_dez:pddDezHtml(eu),
     _cart:`🏢 sua carteira: <b>${nCart}</b> cliente(s) oficiais`,
     gap:{meta:+(extra&&extra.meta||0),pago:+(extra&&extra.pago||0),ruaV,nRua:rua.length,nCli:0,nT:0}};}
 // ---------- 📱 fim de dia do Nicholas (Bruna, 01/12) ----------
@@ -2688,6 +2726,7 @@ function fimDiaBoxHtml(){
   return `<div class="painel" style="border-left:4px solid var(--navy)">
     <div class="bloco-t" style="color:var(--navy)">📱 FIM DE DIA — 2 MINUTOS</div>
     <div style="font-size:12.5px;margin-bottom:6px">Antes de encerrar: conte ao sistema o que você conduziu hoje. São ${n} proposta(s) na rua — um toque em cada e pronto (vira o follow-up registrado, sem relatório).</div>
+    ${pddDezHtml("Nicholas")}
     <button class="btn btp" onclick="fimDiaAbrir()">📱 Fazer o fim de dia (${n})</button></div>`;}
 function fimDiaAbrir(){
   const ps=E._fimProps||[];
