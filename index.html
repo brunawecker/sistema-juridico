@@ -2598,8 +2598,9 @@ async function planoDiaModal(nome){
   let D;try{D=await planoDiaDados(nome);}catch(e){return toast(e.message,"erro");}
   D._readonly=loginDe(nome)!==loginDe(E.perfil.nome_sistema);
   D._boxId="pdd-modal";
-  modal2(`<h3 style="margin:0 0 8px">🧭 Plano do dia — ${esc(nome)}</h3>${pddBoxHtml(D)}
-    <div style="font-size:11px;color:var(--gray)">Visão da head (somente leitura${D._readonly?"":" — este é o seu próprio plano"}). As marcações são de ${esc(nome)}.</div>`);}
+  modal2("🧭 Plano do dia — "+esc(nome),
+    `Visão da head (somente leitura${D._readonly?"":" — este é o seu próprio plano"}). As marcações são de ${esc(nome)}.`,
+    pddBoxHtml(D));}
 function pddAgrupaBoletos(arr){ // 1 linha por CLIENTE (a planilha repete parcelas)
   const g={};(arr||[]).forEach(b=>{const k=String(b.cliente||"").trim().toUpperCase();
     const o=g[k]=g[k]||{cliente:b.cliente,n:0,tot:0,vMin:b.venc,id_tarefa:b.id_tarefa,id_cliente:b.id_cliente};
@@ -2691,9 +2692,8 @@ function fimDiaBoxHtml(){
 function fimDiaAbrir(){
   const ps=E._fimProps||[];
   if(!ps.length)return toast("Nenhuma proposta na rua. 🎉","ok");
-  modal2(`<h3 style="margin:0 0 4px">📱 Fim de dia</h3>
-    <div style="font-size:12px;color:var(--gray);margin-bottom:8px">Um toque por proposta. O registro entra no histórico da negociação na hora.</div>
-    ${ps.map(p=>{const d=pddDiasMov(p);
+  modal2("📱 Fim de dia","Um toque por proposta. O registro entra no histórico da negociação na hora.",
+    `${ps.map(p=>{const d=pddDiasMov(p);
       return `<div id="fd-${esc(p.id_proposta)}" style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;margin-bottom:6px">
       <div style="font-size:13px"><b>${esc(p.cliente)}</b> · R$ ${esc(p.valor||"0")} · ${esc(p.status||"")} <span style="font-size:11px;color:${d>=7?"var(--red)":"var(--gray)"}">${d!=null?d+"d sem movimento":""}</span></div>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
@@ -2877,6 +2877,15 @@ async function telaMinhas(){
   // 📱 fim de dia do Nicholas (Bruna, 01/12/2026): 2 minutos, 3 botões por
   // proposta — o toque grava sozinho no histórico da negociação
   if(nome==="Nicholas"){E._fimProps=(propsAllM||[]).filter(p=>pddRespDe(p)===nome&&propNaRua(p));h+=fimDiaBoxHtml();}
+  // 💰 cobranças de boleto vêm ANTES das propostas no follow-up do dia
+  // (Bruna, 01/12/2026) — vencidos e vencendo hoje dos clientes sob a
+  // responsabilidade da pessoa (regra da maioria das tarefas)
+  E._fuBols=[];
+  try{const vist=new Set(),hjB=hojeISO();
+    E._fuBols=(await DB.planoBoletos(nome)).filter(b=>{
+      if(b.venc>hjB)return false;
+      const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+      if(vist.has(k))return false;vist.add(k);return true;});}catch(e){}
   const pctCor=pct>90?"var(--red)":pct>70?"var(--amber)":"var(--green)";
   h+=`<div class="painel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
     <b style="color:var(--navy)">&#128202; Capacidade do dia</b>
@@ -3079,10 +3088,11 @@ function fuCardHtml(){
   const f=E._fuCard;if(!f)return "";
   const rolando=!!(E._avulsa&&String(E._avulsa.desc||"").indexOf("📞")>-1);
   const vencidas=f.fila.filter(x=>x.venc).length;
+  const nCob=pddAgrupaBoletos(E._fuBols||[]).length;
   return `<div class="grupo-t"><span>&#128640; COMECE POR AQUI — &#128222; Comercial do dia</span><span class="qt">1 · ~${f.min}min</span></div>
     <div class="tc u3" style="border-left:4px solid #1F4E79;background:#EEF3F9;cursor:pointer" onclick="abrirFollowupDia()">
-      <div style="flex:1;min-width:0"><div class="tcc">&#128222; Follow-up de propostas${rolando?' <span class="tag tek">&#9201; rolando agora</span>':''}${vencidas?` <span class="tag ti">${vencidas} retorno(s) vencido(s)</span>`:""}</div>
-      <div class="tco">${f.naRua} proposta(s) na rua · bloco de ${fmtMin(f.min)} — toque para abrir a fila e ligar o relógio</div></div>
+      <div style="flex:1;min-width:0"><div class="tcc">&#128222; Follow-up do dia${rolando?' <span class="tag tek">&#9201; rolando agora</span>':''}${nCob?` <span class="tag ti">&#128176; ${nCob} cobrança(s) primeiro</span>`:""}${vencidas?` <span class="tag ti">${vencidas} retorno(s) vencido(s)</span>`:""}</div>
+      <div class="tco">${nCob?`1º cobranças de boleto (${nCob}) · depois `:""}${f.naRua} proposta(s) na rua · bloco de ${fmtMin(f.min)} — toque para abrir a fila e ligar o relógio</div></div>
       <div style="font-family:'DM Mono';font-size:11px;color:#1F4E79">&#9201; ~${f.min}min</div></div>`;
 }
 // última movimentação da proposta: a rodada mais recente do log (as linhas
@@ -3095,9 +3105,17 @@ function ultMovProp(p){
   return d?new Date(d+"T12:00:00"):null;}
 function abrirFollowupDia(){
   const f=E._fuCard;if(!f)return;
-  modal2("&#128222; Follow-up de propostas — hoje",
-    `${fmtMin(f.min)} reservados · ${f.naRua} proposta(s) na rua sob sua responsabilidade`,
-    `<div style="font-size:12px;color:var(--gray);margin-bottom:6px">Mais paradas primeiro. Clique na proposta para registrar a rodada (próximo passo + data de retorno obrigatórios). Ligue o relógio: o tempo conta na sua produtividade e aparece para as heads em "Em Andamento Agora".</div>`
+  // ordem definida pela Bruna (01/12/2026): 1º as cobranças de boleto do dia,
+  // só depois o follow-up das propostas
+  const gsB=pddAgrupaBoletos(E._fuBols||[]);
+  const blocoCob=gsB.length?`<div style="font-size:11px;font-weight:700;color:var(--red);margin:2px 0 4px">1º — &#128176; Cobranças de boleto do dia (${gsB.length} cliente(s)) — resolva antes de partir para as propostas</div>`
+    +gsB.map(g2=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${fmtR$(g2.tot)} · ${g2.vMin===hojeISO()?'<span class="tag td2">vence HOJE</span>':`<span class="tag ti">vencido ${g2.n>1?"· mais antiga "+brData(g2.vMin):"desde "+brData(g2.vMin)}</span>`}</span>
+      ${g2.id_tarefa?`<button class="btn btp btsm" onclick='fecharModal2();abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" onclick='fecharModal2();prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:"")}</div>`).join("")
+    +`<div style="font-size:11px;font-weight:700;color:#1F4E79;margin:10px 0 4px">2º — &#128222; Propostas na rua</div>`:"";
+  modal2("&#128222; Follow-up do dia",
+    `${fmtMin(f.min)} reservados · ${gsB.length?gsB.length+" cobrança(s) + ":""}${f.naRua} proposta(s) na rua sob sua responsabilidade`,
+    `<div style="font-size:12px;color:var(--gray);margin-bottom:6px">${gsB.length?"Primeiro as cobranças de boleto (regra da banca: cobra quem conduz a maior parte das tarefas do cliente); depois":""} as propostas, mais paradas primeiro. Clique na proposta para registrar a rodada (próximo passo + data de retorno obrigatórios). Ligue o relógio: o tempo conta na sua produtividade e aparece para as heads em "Em Andamento Agora".</div>`
+    +blocoCob
     +f.fila.map(x=>`<div class="linha-item" style="cursor:pointer" onclick='abrirNegociacao(${JSON.stringify(x.id)})'>
       <span><b>${esc(x.cliente||"")}</b> · ${x.vmes?`<b style="color:var(--green)">R$ ${esc(x.vmes)} no mês</b> <span style="font-size:10px;color:var(--gray)">(contrato R$ ${esc(x.valor||"0")})</span>`:`R$ ${esc(x.valor||"0")} <span class="tag td2" title="quanto entra NESTE mês? informe na rodada de negociação">&#128181; parcela do mês?</span>`} · ${esc(x.status||"")}</span>
       <span style="font-size:11px;color:${x.venc?"var(--red)":"var(--gray)"}">${x.ret?"retorno "+esc(x.ret):"sem retorno combinado"}</span></div>`).join("")
