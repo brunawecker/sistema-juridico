@@ -8604,7 +8604,12 @@ function desenhaPills(){
       <option value="TODOS">&#128273; e-CAC: todos</option>
       ${ECAC_OPCOES.map(([k,r])=>`<option value="${esc(k)}" ${E._fEcac===k?"selected":""}>${esc(r)}</option>`).join("")}
       <option value="OUTRO" ${E._fEcac==="OUTRO"?"selected":""}>Outro texto na ficha</option>
-      <option value="SEMINFO" ${E._fEcac==="SEMINFO"?"selected":""}>&#9888; Sem informação</option></select>`;
+      <option value="SEMINFO" ${E._fEcac==="SEMINFO"?"selected":""}>&#9888; Sem informação</option></select>
+    <select class="fsel" onchange="E._fClasse=this.value;E._clPag=0;desenhaClientes()" title="Classe da carteira — importada da análise consolidada (B.I. 27/11/2026): A = novos, B = ativo pagante, C = inativo por tempo sem pagar. Cada cliente traz também a ação sugerida (passe o mouse na etiqueta).">
+      <option value="TODOS">&#127991;&#65039; Classe: todas</option>
+      ${CLASSES_CARTEIRA.map(k=>`<option value="${esc(k)}" ${E._fClasse===k?"selected":""}>${esc(k)}</option>`).join("")}
+      <option value="ALERTA" ${E._fClasse==="ALERTA"?"selected":""}>&#9888; Com alerta (execução sem pgto)</option>
+      <option value="SEMCLASSE" ${E._fClasse==="SEMCLASSE"?"selected":""}>Sem classe (fora da análise)</option></select>`;
 }
 function modoClientes(m){
   E._clModo=m;
@@ -8772,7 +8777,24 @@ function filtroCliente(c){
   if(E._fEcac&&E._fEcac!=="TODOS"){const cls=ecacClasse(c.e_cac);
     if(E._fEcac==="SEMINFO"){if(cls)return false;}
     else if(cls!==E._fEcac)return false;}
+  // 🏷️ classe da carteira (análise consolidada, importada 01/12/2026)
+  if(E._fClasse&&E._fClasse!=="TODOS"){
+    if(E._fClasse==="SEMCLASSE"){if(c.classe_carteira)return false;}
+    else if(E._fClasse==="ALERTA"){if(!String(c.classe_alerta||"").trim())return false;}
+    else if(String(c.classe_carteira||"").trim()!==E._fClasse)return false;}
   return true;
+}
+// 🏷️ classe da carteira — etiqueta na lista e na ficha (análise 27/11/2026)
+const CLASSES_CARTEIRA=["A1 Novo - pagou PI","A2 Novo - só PE","A3 Novo - sem pagamento","B Ativo","C1 Inativo 90-120","C2 Inativo 121-140","C3 Inativo >140"];
+function classeBadgeCli(c){
+  const cl=String(c.classe_carteira||"").trim();if(!cl)return "";
+  const cor=cl[0]==="A"?(cl==="A1 Novo - pagou PI"?["var(--green-lt)","var(--green)"]:["var(--amber-lt)","#7F6000"])
+    :cl[0]==="B"?["var(--ice)","var(--dani)"]:["#F0E6E4","#8A4B3B"];
+  const tit=`Classe da carteira (análise de ${c.classe_dt?brData(c.classe_dt):"27/11/2026"})`
+    +(c.classe_acao?` · ação sugerida: ${c.classe_acao}`:"")
+    +(c.classe_alerta?` · ⚠ ${c.classe_alerta}`:"");
+  return ` <span class="tag" style="background:${cor[0]};color:${cor[1]}" title="${esc(tit)}">&#127991;&#65039; ${esc(cl)}</span>`
+    +(String(c.classe_alerta||"").trim()?` <span class="tag ti" title="${esc(c.classe_alerta)}">&#9888; execução s/ pgto</span>`:"");
 }
 // 🔍 etiquetas de prospecção na LISTA (26/11/2026): a "caixinha ao lado do
 // cliente" da Madu — o status que VOCÊ marcou (privado) + pedido em análise;
@@ -8817,7 +8839,7 @@ function desenhaClientes(){
   alvo.innerHTML=`<p style="font-size:12px;color:var(--gray);margin-bottom:8px">${f.length} de ${E._clsTodos.length} cliente(s)${E._fAtivo==="MINHAS"?` · <b style="color:var(--navy)">${totMinhas} tarefa(s) ativas suas dentro deles</b>`:""}</p>`+
     f.slice(0,fim).map(c=>`<details class="det" id="cd-${esc(c.id_cliente)}"><summary onclick="prepCliente('${esc(c.id_cliente)}')">
       <div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">${esc(c.nome)} ${tag(c)}
-        ${ecacTagCli(c)}${E._temTarefa[c.id_cliente]?'<span class="tag tek">com tarefa</span>':'<span class="tag ti">sem tarefa ativa</span>'}${String(c.assessor_responsavel||"").trim()===""?'<span class="tag" style="background:var(--red);color:white">&#9888; sem responsável</span>':""}${(E._minhaQtd||{})[c.id_cliente]?`<span class="tag" style="background:var(--ice);color:var(--dani)">&#128100; ${E._minhaQtd[c.id_cliente]} sua(s)</span>`:""}${(E._impedCli||{})[c.id_cliente]?`<span class="tag" style="background:#7B0000;color:white" title="Cliente IMPEDIDO — pela data de queda informada na tarefa de MS Impedimento ou no cadastro">&#9940; impedido${E._impedCli[c.id_cliente].q!=="?"?" até "+brData(E._impedCli[c.id_cliente].q):" · sem data de queda"}</span>`:""}${c.grupo_dono?`<span class="tag" style="background:#FDEFE7;color:#B2502B" title="empresas do mesmo dono — grupo de ${esc(((E._cli||{})[c.grupo_dono]||{}).nome||c.grupo_dono)}">&#128101; mesmo dono</span>`:""}${prazoSNbadge(c)}${prospecBadgeCli(c)}</div>
+        ${ecacTagCli(c)}${E._temTarefa[c.id_cliente]?'<span class="tag tek">com tarefa</span>':'<span class="tag ti">sem tarefa ativa</span>'}${String(c.assessor_responsavel||"").trim()===""?'<span class="tag" style="background:var(--red);color:white">&#9888; sem responsável</span>':""}${(E._minhaQtd||{})[c.id_cliente]?`<span class="tag" style="background:var(--ice);color:var(--dani)">&#128100; ${E._minhaQtd[c.id_cliente]} sua(s)</span>`:""}${(E._impedCli||{})[c.id_cliente]?`<span class="tag" style="background:#7B0000;color:white" title="Cliente IMPEDIDO — pela data de queda informada na tarefa de MS Impedimento ou no cadastro">&#9940; impedido${E._impedCli[c.id_cliente].q!=="?"?" até "+brData(E._impedCli[c.id_cliente].q):" · sem data de queda"}</span>`:""}${c.grupo_dono?`<span class="tag" style="background:#FDEFE7;color:#B2502B" title="empresas do mesmo dono — grupo de ${esc(((E._cli||{})[c.grupo_dono]||{}).nome||c.grupo_dono)}">&#128101; mesmo dono</span>`:""}${prazoSNbadge(c)}${prospecBadgeCli(c)}${classeBadgeCli(c)}</div>
       <div style="font-size:11px;color:var(--gray)">${esc(c.cnpj_cpf||"")} · ${esc(c.head||"—")}${c.vertical?" · "+esc(c.vertical):""}${c.regime?" · "+esc(c.regime):""}${(String(c.municipio||"").trim()||String(c.uf||"").trim())?" · &#128205; "+esc([String(c.municipio||"").trim(),String(c.uf||"").trim().toUpperCase()].filter(Boolean).join("/")):""}</div></div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
         ${c.head?`<span class="tag tda">${esc(c.head)}</span>`:""}
