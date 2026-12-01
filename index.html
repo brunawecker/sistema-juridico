@@ -1014,6 +1014,7 @@ const S = {
   async planoMarcas(){return okS(await supa.from("plano_dia_marcas").select("*").eq("dia",hojeISO()))||[];},
   async planoMarcar(chave,status,motivo){okS(await supa.rpc("plano_dia_marcar",{p_chave:chave,p_status:status||"",p_motivo:motivo||""}));return{ok:true};},
   async planoBoletos(pessoa){return okS(await supa.rpc("plano_dia_boletos",{p_pessoa:pessoa||null}))||[];},
+  async planoHead(head){return okS(await supa.rpc("plano_dia_head",{p_head:head||null}));},
   async abPedir(idc,op,obs){return okS(await supa.rpc("abordagem_pedir",{p_id_cliente:idc,p_operacao:op,p_obs:obs||""}));},
   async abDecidir(id,aprovar,motivo){return okS(await supa.rpc("abordagem_decidir",{p_id:id,p_aprovar:aprovar,p_motivo:motivo||""}));},
   async abVisto(id){return okS(await supa.rpc("abordagem_visto",{p_id:id}));},
@@ -2516,14 +2517,15 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
     if(vistos.has(k))return false;vistos.add(k);return true;});
   const bPre=bols.filter(b=>b.venc>hjISO);
   const bHoje=bols.filter(b=>b.venc===hjISO);
-  const bVenc=bols.filter(b=>b.venc<hjISO).sort((a,b)=>b.venc.localeCompare(a.venc));
-  const liB=(arr,max)=>arr.slice(0,max).map(b=>
-    `<div style="font-size:12px;margin-top:2px">• <b>${esc(b.cliente)}</b> — ${F(+b.valor||0)} · vence ${brData(b.venc)}
-      ${b.id_tarefa?`<button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(b.id_tarefa)})'>abrir tarefa</button>`:""}</div>`).join("")
-    +(arr.length>max?`<div style="font-size:11px;color:var(--gray)">… e mais ${arr.length-max} (mais antigos)</div>`:"");
+  const bVenc=bols.filter(b=>b.venc<hjISO);
+  const liB=(arr,max)=>{const gs=pddAgrupaBoletos(arr);
+    return gs.slice(0,max).map(g2=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${F(g2.tot)} · ${g2.n>1?"mais antiga vence":"vence"} ${brData(g2.vMin)}
+      ${g2.id_tarefa?`<button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:"")}</div>`).join("")
+      +(gs.length>max?`<div style="font-size:11px;color:var(--gray)">… e mais ${gs.length-max} cliente(s)</div>`:"");};
+  const nCliDe=arr=>new Set(arr.map(b=>String(b.cliente||"").trim().toUpperCase())).size;
   if(bVenc.length)acoes.push({ch:"cb:venc",ico:"🔴",cor:"var(--red)",
-    t:`<b>${bVenc.length} boleto(s) VENCIDO(s)</b> de clientes com tarefa ativa com você — cobrar hoje (e todo dia, até pagar)`+liB(bVenc,4),
-    why:"Regra da banca: quem tem a tarefa ativa cobra o próprio cliente. Amanhã a ação volta se continuar em aberto.",bt:""});
+    t:`<b>${nCliDe(bVenc)} cliente(s) com boleto VENCIDO</b> — a cobrança é sua (você conduz a maior parte das tarefas deles); cobrar hoje e todo dia, até pagar`+liB(bVenc,4),
+    why:"Regra da banca: cobra quem conduz a maior parte das tarefas ativas do cliente (delegada conta p/ quem recebeu). Amanhã a ação volta se continuar em aberto.",bt:""});
   if(bHoje.length)acoes.push({ch:"cb:hoje",ico:"💰",cor:"var(--amber)",
     t:`<b>Boleto vence HOJE</b> — lembrar o cliente junto do follow-up`+liB(bHoje,4),
     why:"Lembrete no dia evita o atraso e mostra atenção — melhor que cobrar depois.",bt:""});
@@ -2558,8 +2560,8 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
   return {nome,acoes,marc,gap:{meta:+(mrow.meta||0),pago,ruaV,nRua:rua.length,nCli,nT:ativas.length}};}
 function addDiasISO(iso,n){const d=new Date(iso+"T12:00:00");d.setDate(d.getDate()+n);
   return d.toISOString().slice(0,10);}
-function pddBoxHtml(){
-  const D=E._pddData;if(!D||!D.acoes)return "";
+function pddBoxHtml(D){
+  D=D||E._pddData;if(!D||!D.acoes)return "";
   const F=fmtR$,ro=!!D._readonly,g=D.gap,falta=Math.max(0,g.meta-g.pago);
   const btsDe=a=>{const m=D.marc[a.ch];
     if(m)return `<span class="tag ${m.status==="FEITO"?"tek":"tm"}">${m.status==="FEITO"?"feito ✓":"não se aplica"}</span>
@@ -2569,11 +2571,11 @@ function pddBoxHtml(){
       :`<button class="btn btg btsm" onclick='pddMarcar(${JSON.stringify(a.ch)},"FEITO")'>feito ✓</button>
        <button class="btn bts btsm" onclick='pddMarcar(${JSON.stringify(a.ch)},"NA")'>não se aplica</button>`;};
   const feitas=D.acoes.filter(a=>D.marc[a.ch]).length;
-  return `<div class="painel" id="pdd-box" style="border-left:4px solid var(--roxo)">
-    <div class="bloco-t" style="color:var(--roxo)">🧭 PLANO DO DIA — COMERCIAL (piloto) · ${feitas}/${D.acoes.length} tratadas</div>
+  return `<div class="painel" id="${D._boxId||"pdd-box"}" style="border-left:4px solid var(--roxo)">
+    <div class="bloco-t" style="color:var(--roxo)">${D._titulo||"🧭 PLANO DO DIA — COMERCIAL (piloto)"} · ${feitas}/${D.acoes.length} tratadas</div>
     <div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
       Meta do Supermês: <b style="font-family:'DM Mono',monospace">${F(g.pago)}</b> de ${F(g.meta)} — faltam <b style="font-family:'DM Mono',monospace">${F(falta)}</b>
-      · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · 👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)</div>
+      · na rua: <b>${F(g.ruaV)}</b> em ${g.nRua} proposta(s) · ${D._cart||`👥 carteira de cuidado: <b>${g.nCli}</b> cliente(s), ${g.nT} tarefa(s)`}</div>
     ${D.acoes.length?D.acoes.map(a=>`<div style="display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border);border-left:3px solid ${a.cor};border-radius:9px;padding:8px 10px;margin-bottom:6px;background:#fff">
       <span style="font-size:15px">${a.ico}</span>
       <div style="min-width:0;flex:1">
@@ -2590,14 +2592,129 @@ async function pddMarcar(ch,st){
   try{await DB.planoMarcar(ch,st,motivo);}catch(e){return toast(e.message,"erro");}
   const D=E._pddData;if(!D)return;
   if(st)D.marc[ch]={status:st,motivo:motivo.trim()};else delete D.marc[ch];
-  const b=ge("pdd-box");if(b)b.outerHTML=pddBoxHtml();}
+  const b=ge(D._boxId||"pdd-box");if(b)b.outerHTML=pddBoxHtml(D);}
 async function planoDiaModal(nome){
   toast("Montando o plano de "+nome+"…");
   let D;try{D=await planoDiaDados(nome);}catch(e){return toast(e.message,"erro");}
   D._readonly=loginDe(nome)!==loginDe(E.perfil.nome_sistema);
-  E._pddData=D;
-  modal2(`<h3 style="margin:0 0 8px">🧭 Plano do dia — ${esc(nome)}</h3>${pddBoxHtml()}
+  D._boxId="pdd-modal";
+  modal2(`<h3 style="margin:0 0 8px">🧭 Plano do dia — ${esc(nome)}</h3>${pddBoxHtml(D)}
     <div style="font-size:11px;color:var(--gray)">Visão da head (somente leitura${D._readonly?"":" — este é o seu próprio plano"}). As marcações são de ${esc(nome)}.</div>`);}
+function pddAgrupaBoletos(arr){ // 1 linha por CLIENTE (a planilha repete parcelas)
+  const g={};(arr||[]).forEach(b=>{const k=String(b.cliente||"").trim().toUpperCase();
+    const o=g[k]=g[k]||{cliente:b.cliente,n:0,tot:0,vMin:b.venc,id_tarefa:b.id_tarefa,id_cliente:b.id_cliente};
+    o.n++;o.tot+=(+b.valor||0);if(b.venc<o.vMin)o.vMin=b.venc;
+    if(!o.id_tarefa&&b.id_tarefa)o.id_tarefa=b.id_tarefa;if(!o.id_cliente&&b.id_cliente)o.id_cliente=b.id_cliente;});
+  return Object.values(g).sort((a,b)=>b.tot-a.tot);}
+// ---------- bloco da HEAD na Central (régua completa — Bruna, 01/12) ----------
+function montaPlanoHead(eu,props,cls,hd,marcas,extra){
+  const F=fmtR$,hjISO=hojeISO();
+  const marc={};(marcas||[]).forEach(m=>{if(loginDe(m.pessoa)===eu)marc[m.chave]=m;});
+  const headDoCli={};(cls||[]).forEach(c=>{headDoCli[c.id_cliente]=String(c.head||"").trim();});
+  const minhas=(props||[]).filter(p=>pddRespDe(p)===eu),rua=minhas.filter(propNaRua);
+  const acoes=[];
+  // 1) 💰 rentabilizar: PE paga / novo, ainda sem PI — prioridade nº 1
+  const pe=(hd&&hd.pe_sem_pi)||[];
+  if(pe.length)acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
+    t:`<b>Rentabilizar — ${pe.length} cliente(s) da sua carteira com entrada paga e sem PI:</b> `
+      +pe.slice(0,4).map(c=>`<b>${esc(c.nome)}</b>${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}`).join(" · ")
+      +(pe.length>4?` … e mais ${pe.length-4}`:""),
+    why:"Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.",
+    bt:pe.slice(0,3).map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // 2) 💳 negócio ganho sem pagar (da própria rua)
+  rua.filter(p=>/aguardando pagamento/i.test(p.status||"")).forEach(p=>{
+    const d=pddDiasMov(p);if(d==null||d<7)return;
+    acoes.push({ch:"pg:"+p.id_proposta,ico:"💳",cor:"var(--red)",
+      t:`<b>${esc(p.cliente)}</b> — aprovada e <b>aguardando pagamento há ${d} dias</b> (${F(+p.valor_num||0)})`,
+      why:"Negócio já ganho parado no caixa.",
+      bt:`<button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(p.id_proposta)})'>abrir proposta</button>`});});
+  // 3) 🔴 boletos de clientes SEM NENHUMA tarefa ativa — cobrança é da head
+  const vist=new Set();
+  const bst=((hd&&hd.boletos_sem_tarefa)||[]).filter(b=>{const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+    if(vist.has(k))return false;vist.add(k);return true;});
+  if(bst.length){const gs=pddAgrupaBoletos(bst),nv=bst.filter(b=>b.venc<hjISO).length;
+    acoes.push({ch:"h:cb",ico:"🔴",cor:"var(--red)",
+      t:`<b>${gs.length} cliente(s) SEM tarefa ativa com boleto em aberto</b>${nv?` (${nv} parcela(s) já vencida(s))`:""} — a cobrança passa direto para você`
+        +gs.slice(0,4).map(g2=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${F(g2.tot)} · ${g2.n>1?"mais antiga vence":"vence"} ${brData(g2.vMin)}
+          ${g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:""}</div>`).join("")
+        +(gs.length>4?`<div style="font-size:11px;color:var(--gray)">… e mais ${gs.length-4} cliente(s)</div>`:""),
+      why:"Sua regra: sem ninguém com tarefa ativa, o alerta e a cobrança são da head do cliente — e vale também decidir quem deveria estar cuidando dele.",bt:""});}
+  // 4) ⏳ reserva vencida da carteira (65d) — condução é das heads
+  const resv=(props||[]).filter(p=>propNaRua(p)&&reservaVenc(p)&&headDoCli[p.id_cliente]===eu)
+    .sort((a,b)=>(+b.valor_num||0)-(+a.valor_num||0));
+  if(resv.length)acoes.push({ch:"h:res",ico:"⏳",cor:"var(--amber)",
+    t:`<b>${resv.length} proposta(s) da sua carteira passaram a reserva (65d)</b> — as maiores: `
+      +resv.slice(0,3).map(p=>`<b>${esc(p.cliente)}</b> ${F(+p.valor_num||0)} (${diasReserva(p)}d)`).join(" · "),
+    why:"Reserva vencida é dinheiro sem dono — assumir, redistribuir ou encerrar libera o cliente para nova abordagem.",
+    bt:resv.slice(0,3).map(p=>`<button class="btn bts btsm" onclick='abrirNegociacao(${JSON.stringify(p.id_proposta)})'>${esc(String(p.cliente||"").split(" ")[0])}</button>`).join(" ")});
+  // 5) 📞 as próprias paradas (3d+), maiores primeiro
+  const par=rua.filter(p=>!/aguardando pagamento/i.test(p.status||""))
+    .map(p=>({p,d:pddDiasMov(p)})).filter(x=>x.d!=null&&x.d>=3)
+    .sort((a,b)=>(+b.p.valor_num||0)-(+a.p.valor_num||0)).slice(0,2);
+  if(par.length)acoes.push({ch:"fu:dia",ico:"📞",cor:"var(--amber)",
+    t:`<b>Retomar hoje as maiores paradas:</b> `+par.map(x=>`<b>${esc(x.p.cliente)}</b> ${F(+x.p.valor_num||0)} (${x.d}d parada)`).join(" · "),
+    why:"Fechar o que já está na rua vale mais que abrir frente nova.",
+    bt:par.map(x=>`<button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(x.p.id_proposta)})'>${esc(String(x.p.cliente||"").split(" ")[0])}</button>`).join(" ")});
+  // 6) 🎯 caminho ticket — candidatos ATIVOS e livres com dívida levantada
+  const tk=((hd&&hd.candidatos)||[]).slice(0,2);
+  if(tk.length)acoes.push({ch:"h:tk",ico:"🎯",cor:"var(--navy)",
+    t:`<b>Caminho ticket — abordar hoje:</b> `+tk.map(c=>`<b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">(dívida levantada ${F(+c.divida||0)}${String(c.ecac||"").trim()?` · e-CAC ${esc(String(c.ecac).slice(0,18))}`:""})</span>`).join(" · "),
+    why:"Dívida já levantada + acesso pronto + relação ativa = parecer rápido. Dois fechamentos desse porte mudam o mês das heads.",
+    bt:tk.map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // 7) 👥 ATIVOS pagantes sem nenhum cuidado (30d)
+  const cui=(hd&&hd.sem_cuidado)||[];
+  if(cui.length)acoes.push({ch:"h:cui",ico:"👥",cor:"var(--roxo)",
+    t:`<b>${cui.length} cliente(s) ATIVOS da sua carteira sem nenhum cuidado</b> (sem tarefa, sem proposta, sem anotação 30d): `
+      +cui.slice(0,3).map(c=>`<b>${esc(c.nome)}</b>`).join(" · ")+(cui.length>3?` … e mais ${cui.length-3}`:""),
+    why:"Cliente pagante esquecido é quem cancela sem avisar — distribuir um check-up por assessor zera a lista.",
+    bt:cui.slice(0,3).map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
+  // 8) 🗒 diário do Nicholas (condução dele deixa de ser invisível)
+  const nic=(props||[]).filter(p=>pddRespDe(p)==="Nicholas"&&propNaRua(p));
+  if(nic.length){const hj0=new Date();hj0.setHours(12,0,0,0);
+    const toc=nic.filter(p=>{const u=ultMovProp(p);return u&&u.toDateString()===hj0.toDateString();}).length;
+    const velhas=nic.filter(p=>{const d=pddDiasMov(p);return d!=null&&d>=7;}).length;
+    acoes.push({ch:"h:nic",ico:"🗒",cor:"var(--navy)",
+      t:`<b>Diário do Nicholas:</b> ${nic.length} proposta(s) na rua · <b>${toc}</b> tocada(s) hoje${velhas?` · <b style="color:var(--red)">${velhas} há 7d+ sem nenhum toque</b>`:""}`,
+      why:"O fim de dia dele grava cada contato — silêncio também é dado.",bt:""});}
+  const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
+  const nCart=(cls||[]).filter(c=>String(c.head||"").trim()===eu&&c.situacao==="OFICIAL").length;
+  return {nome:eu,acoes,marc,_titulo:"🧭 PLANO DO DIA — SUA CARTEIRA",
+    _cart:`🏢 sua carteira: <b>${nCart}</b> cliente(s) oficiais`,
+    gap:{meta:+(extra&&extra.meta||0),pago:+(extra&&extra.pago||0),ruaV,nRua:rua.length,nCli:0,nT:0}};}
+// ---------- 📱 fim de dia do Nicholas (Bruna, 01/12) ----------
+function fimDiaBoxHtml(){
+  const n=(E._fimProps||[]).length;
+  return `<div class="painel" style="border-left:4px solid var(--navy)">
+    <div class="bloco-t" style="color:var(--navy)">📱 FIM DE DIA — 2 MINUTOS</div>
+    <div style="font-size:12.5px;margin-bottom:6px">Antes de encerrar: conte ao sistema o que você conduziu hoje. São ${n} proposta(s) na rua — um toque em cada e pronto (vira o follow-up registrado, sem relatório).</div>
+    <button class="btn btp" onclick="fimDiaAbrir()">📱 Fazer o fim de dia (${n})</button></div>`;}
+function fimDiaAbrir(){
+  const ps=E._fimProps||[];
+  if(!ps.length)return toast("Nenhuma proposta na rua. 🎉","ok");
+  modal2(`<h3 style="margin:0 0 4px">📱 Fim de dia</h3>
+    <div style="font-size:12px;color:var(--gray);margin-bottom:8px">Um toque por proposta. O registro entra no histórico da negociação na hora.</div>
+    ${ps.map(p=>{const d=pddDiasMov(p);
+      return `<div id="fd-${esc(p.id_proposta)}" style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;margin-bottom:6px">
+      <div style="font-size:13px"><b>${esc(p.cliente)}</b> · R$ ${esc(p.valor||"0")} · ${esc(p.status||"")} <span style="font-size:11px;color:${d>=7?"var(--red)":"var(--gray)"}">${d!=null?d+"d sem movimento":""}</span></div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+        <button class="btn btg btsm" onclick='fimDiaToque(${JSON.stringify(p.id_proposta)},"AV")'>✅ falei — avançou</button>
+        <button class="btn bts btsm" onclick='fimDiaToque(${JSON.stringify(p.id_proposta)},"SEM")'>😐 falei — sem avanço</button>
+        <button class="btn bts btsm" style="color:var(--gray)" onclick='fimDiaToque(${JSON.stringify(p.id_proposta)},"NAO")'>📵 não falei hoje</button>
+      </div></div>`;}).join("")}`);}
+async function fimDiaToque(id,tipo){
+  const p=(E._fimProps||[]).find(x=>x.id_proposta===id);if(!p)return;
+  const rot={AV:"📞 Fim de dia — falei com o cliente, AVANÇOU",
+             SEM:"📞 Fim de dia — falei com o cliente, sem avanço por enquanto",
+             NAO:"📵 Fim de dia — não falei com o cliente hoje"}[tipo];
+  let nota="";
+  if(tipo!=="NAO")nota=(prompt("Uma linha opcional (Enter para pular):")||"").trim();
+  const hora=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  const linha=`${brHoje()} ${hora} — ${E.perfil.nome_sistema}: ${rot}${nota?" · "+nota:""}`;
+  try{okS(await supa.from("propostas").update({negociacao_log:linha+(p.negociacao_log?"\n"+p.negociacao_log:"")}).eq("id_proposta",id));}
+  catch(e){return toast("Erro: "+e.message,"erro");}
+  p.negociacao_log=linha+(p.negociacao_log?"\n"+p.negociacao_log:"");
+  const el=ge("fd-"+id);if(el)el.innerHTML=`<div style="font-size:12.5px;color:var(--green)">✅ <b>${esc(p.cliente)}</b> — registrado${nota?" · "+esc(nota):""}</div>`;
+  toast("Registrado no histórico da proposta.","ok");}
 // ======================================================= TELA: MINHAS
 // ================= MOTOR DO PLANO DO DIA — régua ÚNICA =================
 // Calcula o dia de QUALQUER assessor exatamente como a tela da pessoa
@@ -2756,7 +2873,10 @@ async function telaMinhas(){
   // 🧭 plano do dia comercial — piloto (Bruna, 01/12/2026)
   E._pddData=null;
   if(PLANO_PILOTO.includes(nome)){try{E._pddData=await planoDiaDados(nome);}catch(e){}}
-  h+=pddBoxHtml();
+  h+=pddBoxHtml(E._pddData);
+  // 📱 fim de dia do Nicholas (Bruna, 01/12/2026): 2 minutos, 3 botões por
+  // proposta — o toque grava sozinho no histórico da negociação
+  if(nome==="Nicholas"){E._fimProps=(propsAllM||[]).filter(p=>pddRespDe(p)===nome&&propNaRua(p));h+=fimDiaBoxHtml();}
   const pctCor=pct>90?"var(--red)":pct>70?"var(--amber)":"var(--green)";
   h+=`<div class="painel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
     <b style="color:var(--navy)">&#128202; Capacidade do dia</b>
@@ -6480,6 +6600,14 @@ async function telaCentral(){
   const metaMinha=+((metasMes2.find(x=>String(x.pessoa||"").trim()===eu)||{}).meta||0);
   const HEADS3=["Bruna","Danielly","Eduarda"];
   const pagoHeads=pagosMes.filter(x=>HEADS3.includes(String(x.credito||"").trim())).reduce((a2,x)=>a2+(+x.valor_liquido||0),0);
+  // 🧭 Plano do dia da HEAD (Bruna, 01/12/2026) — a régua completa no topo:
+  // rentabilizar PE→PI (1ª oportunidade é da head; 60d depois vai p/ fila dos
+  // assessores), boletos sem tarefa (cobrança é da head), reserva vencida,
+  // paradas, caminho ticket, ativos sem cuidado e o diário do Nicholas
+  E._pddData=null;
+  try{const [hdD,marcasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas()]);
+    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{meta:+(mHeads?mHeads.meta:0),pago:pagoHeads});
+  }catch(e){}
   // 🧠 aprendizado do follow-up: cada head vê só a si; admin vê as três
   const fuAp={};(tm||[]).forEach(r=>{if(String(r.texto||"").indexOf("📞 Follow-up")<0)return;
     const mnum=parseInt((String(r.texto).match(/(\d+)\s*min/)||[0,0])[1]);if(!mnum)return;
@@ -6562,6 +6690,7 @@ async function telaCentral(){
         <span><button class="btn btg btsm" onclick="decidirPedidoPremio(${p.id},true)">&#10003; aprovar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirPedidoPremio(${p.id},false)">negar</button></span></div>`).join("")+`</div>`:"";
   ge("conteudo").innerHTML=`
+    ${pddBoxHtml(E._pddData)}
     ${tarjaMeta("Meta da EQUIPE — "+(ehSupermes(mesISO)?SUPERMES.label:new Date().toLocaleDateString("pt-BR",{month:"long"}))+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
     ${(()=>{const projT=(pags||[]).filter(x=>mesNaJanela(x.mes,mesISO)&&x.status&&x.status!=="PAGO"&&!x.fora_projecao&&String(x.status).indexOf("CANCEL")===-1).reduce((a2,x)=>a2+(+x.valor_bruto||0),0);
       const ruaP=(props||[]).filter(propNaRua),ruaV=ruaP.reduce((a2,x)=>a2+(+x.valor_num||0),0);
