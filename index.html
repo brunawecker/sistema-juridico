@@ -2563,7 +2563,7 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
   const bVenc=bols.filter(b=>b.venc<hjISO);
   const liB=(arr,max)=>{const gs=pddAgrupaBoletos(arr);
     return gs.slice(0,max).map(g2=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${F(g2.tot)} · ${g2.n>1?"mais antiga vence":"vence"} ${brData(g2.vMin)}
-      ${g2.id_tarefa?`<button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:"")}</div>`).join("")
+      ${g2.id_tarefa?`<button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(g2.id_cliente)})'>abrir card</button>`:"")}</div>`).join("")
       +(gs.length>max?`<div style="font-size:11px;color:var(--gray)">… e mais ${gs.length-max} cliente(s)</div>`:"");};
   const nCliDe=arr=>new Set(arr.map(b=>String(b.cliente||"").trim().toUpperCase())).size;
   if(bVenc.length)acoes.push({ch:"cb:venc",ico:"🔴",cor:"var(--red)",
@@ -2588,13 +2588,14 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
   if(aut.length)acoes.push({ch:"ab:dia",ico:"🔥",cor:"var(--roxo)",
     t:`<b>Autorizadas paradas sem proposta (${aut.length}):</b> `+aut.slice(0,3).map(a=>`<b>${esc(a.nome)}</b> <span style="color:var(--gray);font-size:11px">(${esc(String(a.status||"").replace("✅ Autorizado abordar","").trim())} · ${a.dias}d)</span>`).join(" · ")+(aut.length>3?` … e mais ${aut.length-3}`:""),
     why:"A head já autorizou e o cliente ainda não foi abordado — autorização parada é fila andando para trás.",
-    bt:aut.slice(0,3).map(a=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(a.id_cliente)});telaClientes()'>abrir ${esc(String(a.nome||"").split(" ")[0])}</button>`).join(" ")});
+    bt:aut.slice(0,3).map(a=>`<button class="btn bts btsm" onclick='irParaCliente(${JSON.stringify(a.id_cliente)})'>abrir ${esc(String(a.nome||"").split(" ")[0])}</button>`).join(" ")});
   // 🔁 reativação do dia — 2 inativos livres (PE paga sem PI primeiro)
   const rea=(base&&base.reativacao)||[];
   if(rea.length)acoes.push({ch:"re:dia",ico:"🔁",cor:"var(--roxo)",
     t:`<b>Reativação do dia:</b> `+rea.map(r=>`<b>${esc(r.nome)}</b> <span style="color:var(--gray);font-size:11px">(${r.pe_sem_pi?"PE paga, nunca virou PI · ":""}${esc(r.motivo)})</span>`).join(" · "),
     why:`Reaquecer inativo custa menos que conquistar novo — a fila tem ${base?base.n_fila:"?"} livres e o sistema entrega 2 por dia.`,
-    bt:rea.map(r=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(r.id_cliente)});telaClientes()'>abrir ${esc(String(r.nome||"").split(" ")[0])}</button>`).join(" ")});
+    bt:rea.map(r=>`<button class="btn bts btsm" onclick='irParaCliente(${JSON.stringify(r.id_cliente)})'>abrir ${esc(String(r.nome||"").split(" ")[0])}</button>
+      <button class="btn bts btsm" title="anotar no caderninho do cliente sem sair daqui" onclick='abrirNotaRapida(${JSON.stringify(r.id_cliente)})'>📝</button>`).join(" ")});
   // REGRA MÁXIMA (Bruna, 01/12 — plano de ação dez/26): assessor foca
   // INADIMPLENTE e NÃO PAGANTE primeiro → vencidos, vence hoje, fechado sem
   // pagar, reativação; só depois follow-up/autorizadas, e o pré-boleto junto
@@ -2675,14 +2676,15 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     // lista COMPLETA numa área rolável (Bruna, 01/12: "não consigo ver os 'e mais 8'")
     const liSem=peSem.length?`<div style="max-height:230px;overflow:auto;border:1px dashed var(--border);border-radius:8px;padding:4px 8px;margin-top:4px">`
       +peSem.map(c=>`<div style="font-size:12px;margin-top:2px">🎯 <b>${esc(c.nome)}</b>${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}${String(c.acao||"").trim()?` <span style="color:var(--gray);font-size:11px">— ${esc(c.acao)}</span>`:""}
-      <button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir</button></div>`).join("")
+      <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button>
+      <button class="btn bts btsm" style="padding:2px 7px" title="registrar a nota ali mesmo, sem sair da Central" onclick='abrirNotaRapida(${JSON.stringify(c.id_cliente)})'>📝 anotar</button></div>`).join("")
       +`</div><div style="font-size:10.5px;color:var(--gray)">⇅ a lista rola — estão os ${peSem.length} sem proposta, do mais recente para o mais antigo</div>`:"";
     const liCom=peCom.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">⏳ Já têm proposta andando (${peCom.length})</b> — acompanhar, não relançar:`
       +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
         <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirNegociacao(${JSON.stringify(c.prop.id)})'>abrir</button></div>`).join("")+`</div>`:"";
     const liFec=peFec.length?`<div style="font-size:12px;margin-top:5px"><b style="color:var(--green)">✅ Proposta fechada há pouco (${peFec.length})</b> — falta só conferir se o PI entrou no financeiro:`
       +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>
-        <button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir</button></div>`).join("")+`</div>`:"";
+        <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button></div>`).join("")+`</div>`:"";
     acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
       t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liCom+liFec,
       why:`Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — para contar na linha HEADS, conduza sem apoio${({Bruna:" · alvo de dezembro: 4 conversões",Danielly:" · alvo de dezembro: 3 conversões",Eduarda:" · alvo de dezembro: 17 conversões"})[eu]||""}. Depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.`,
@@ -2702,7 +2704,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     acoes.push({ch:"h:cb",ico:"🔴",cor:"var(--red)",
       t:`<b>${gs.length} cliente(s) SEM tarefa ativa com boleto em aberto</b>${nv?` (${nv} parcela(s) já vencida(s))`:""} — a cobrança passa direto para você`
         +gs.slice(0,4).map(g2=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${F(g2.tot)} · ${g2.n>1?"mais antiga vence":"vence"} ${brData(g2.vMin)}
-          ${g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:""}</div>`).join("")
+          ${g2.id_cliente?`<button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(g2.id_cliente)})'>abrir card</button>`:""}</div>`).join("")
         +(gs.length>4?`<div style="font-size:11px;color:var(--gray)">… e mais ${gs.length-4} cliente(s)</div>`:""),
       why:"Sua regra: sem ninguém com tarefa ativa, o alerta e a cobrança são da head do cliente — e vale também decidir quem deveria estar cuidando dele.",bt:""});}
   // 4) ⏳ reserva vencida da carteira (65d) — condução é das heads
@@ -2726,14 +2728,15 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
   if(tk.length)acoes.push({ch:"h:tk",ico:"🎯",cor:"var(--navy)",
     t:`<b>Caminho ticket — abordar hoje:</b> `+tk.map(c=>`<b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">(dívida levantada ${F(+c.divida||0)}${String(c.ecac||"").trim()?` · e-CAC ${esc(String(c.ecac).slice(0,18))}`:""})</span>`).join(" · "),
     why:"Dívida já levantada + acesso pronto + relação ativa = parecer rápido. Dois fechamentos desse porte mudam o mês das heads.",
-    bt:tk.map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
+    bt:tk.map(c=>`<button class="btn bts btsm" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
   // 7) 👥 ATIVOS pagantes sem nenhum cuidado (30d)
   const cui=(hd&&hd.sem_cuidado)||[];
   if(cui.length)acoes.push({ch:"h:cui",ico:"👥",cor:"var(--roxo)",
     t:`<b>${cui.length} cliente(s) ATIVOS da sua carteira sem nenhum cuidado</b> (sem tarefa, sem proposta, sem anotação 30d): `
       +cui.slice(0,3).map(c=>`<b>${esc(c.nome)}</b>`).join(" · ")+(cui.length>3?` … e mais ${cui.length-3}`:""),
     why:"Cliente pagante esquecido é quem cancela sem avisar — distribuir um check-up por assessor zera a lista.",
-    bt:cui.slice(0,3).map(c=>`<button class="btn bts btsm" onclick='prepCliente(${JSON.stringify(c.id_cliente)});telaClientes()'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>`).join(" ")});
+    bt:cui.slice(0,3).map(c=>`<button class="btn bts btsm" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir ${esc(String(c.nome||"").split(" ")[0])}</button>
+      <button class="btn bts btsm" title="nota rápida sem sair da Central" onclick='abrirNotaRapida(${JSON.stringify(c.id_cliente)})'>📝</button>`).join(" ")});
   // 8) 🗒 diário do Nicholas (condução dele deixa de ser invisível)
   const nic=(props||[]).filter(p=>pddRespDe(p)==="Nicholas"&&propNaRua(p));
   if(nic.length){const hj0=new Date();hj0.setHours(12,0,0,0);
@@ -3182,7 +3185,7 @@ function abrirFollowupDia(){
   const gsB=pddAgrupaBoletos(E._fuBols||[]);
   const blocoCob=gsB.length?`<div style="font-size:11px;font-weight:700;color:var(--red);margin:2px 0 4px">1º — &#128176; Cobranças de boleto do dia (${gsB.length} cliente(s)) — resolva antes de partir para as propostas</div>`
     +gsB.map(g2=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(g2.cliente)}</b> — ${g2.n>1?`<b>${g2.n} parcelas</b> somando `:""}${fmtR$(g2.tot)} · ${g2.vMin===hojeISO()?'<span class="tag td2">vence HOJE</span>':`<span class="tag ti">vencido ${g2.n>1?"· mais antiga "+brData(g2.vMin):"desde "+brData(g2.vMin)}</span>`}</span>
-      ${g2.id_tarefa?`<button class="btn btp btsm" onclick='fecharModal2();abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" onclick='fecharModal2();prepCliente(${JSON.stringify(g2.id_cliente)});telaClientes()'>abrir card</button>`:"")}</div>`).join("")
+      ${g2.id_tarefa?`<button class="btn btp btsm" onclick='fecharModal2();abrirTarefa(${JSON.stringify(g2.id_tarefa)})'>abrir tarefa</button>`:(g2.id_cliente?`<button class="btn bts btsm" onclick='fecharModal2();irParaCliente(${JSON.stringify(g2.id_cliente)})'>abrir card</button>`:"")}</div>`).join("")
     +`<div style="font-size:11px;font-weight:700;color:#1F4E79;margin:10px 0 4px">2º — &#128222; Propostas na rua</div>`:"";
   modal2("&#128222; Follow-up do dia",
     `${fmtMin(f.min)} reservados · ${gsB.length?gsB.length+" cobrança(s) + ":""}${f.naRua} proposta(s) na rua sob sua responsabilidade`,
@@ -6363,7 +6366,7 @@ async function telaDiario(dia){
       const recItem=it=>`<div class="linha-item" style="padding:3px 0">
         <span style="font-size:12px"><b>${esc(it.cli)}</b>${it.vend?` <span class="tag ${it.ex?"ti":"tm"}">${it.ex?"ex":"vend"}: ${esc(it.vend)}</span>`:""}
         <br><span style="color:var(--gray);font-size:11px">${it.prod?esc(it.prod)+" · ":""}${it.cnpj?"CNPJ "+esc(it.cnpj)+" · ":""}<b style="color:#7B0000">${it.n} parcelas vencidas</b> · ${fmtR$(it.v)}</span></span>
-        ${it.idc?`<button class="btn btp btsm" onclick="prepCliente('${esc(it.idc)}');telaClientes()">abrir</button>`:""}</div>`;
+        ${it.idc?`<button class="btn btp btsm" onclick="irParaCliente('${esc(it.idc)}')">abrir</button>`:""}</div>`;
       nomesStat.forEach(n=>{const s=stat[n],c=corDe(n);
         const fer=feriasAte[n],ho=homeHoje[n];const corAl=fer?"var(--gray)":"var(--red)";
         h+=`<div class="linha-item"${fer?' style="opacity:.7"':""}><span style="font-size:12.5px"><b style="color:${c.text}">${esc(n)}</b>`
@@ -6377,7 +6380,7 @@ async function telaDiario(dia){
             ${s.resItens.map(it=>{const dU=it.ult?Math.round((_hj0-it.ult)/86400000):null;
               return `<div class="linha-item" style="padding:3px 0"><span style="font-size:12px"><b>${esc(it.cli)}</b> · ${esc(it.id||"")}${it.prod?` · ${esc(it.prod)}`:""}
                 <br><span style="color:var(--gray);font-size:11px">${esc(it.status||"—")} · lançada há <b>${it.dias}d</b>${dU!==null?` · último movimento há <b style="color:${dU>=30?"#7B0000":"var(--gray)"}">${dU}d</b>`:""}</span></span>
-                ${it.idc?`<button class="btn btp btsm" onclick="prepCliente('${esc(it.idc)}');telaClientes()">abrir</button>`:""}</div>`;}).join("")}</details>`:"");});
+                ${it.idc?`<button class="btn btp btsm" onclick="irParaCliente('${esc(it.idc)}')">abrir</button>`:""}</div>`;}).join("")}</details>`:"");});
       if(headRecNomes.length){
         h+=`<div style="font-size:11px;font-weight:700;color:#7B0000;margin:8px 0 3px">&#128257; Recorrências para a HEAD assumir — 3+ vencidas, vendidas por não-heads (assessor, estagiário, adv ou ex-membro) <span style="font-weight:400;color:var(--gray)">— ${_ehRec?"só as suas (interruptor “minha carteira” ligado)":"todas as heads · ligue “minha carteira” para ver só as suas"}</span></div>`;
         headRecNomes.forEach(hd=>{const b=headRec[hd];
@@ -6850,7 +6853,7 @@ async function telaCentral(){
       ${semTAviso.sort((a2,b2)=>b2.valor-a2.valor).map(o=>`<div class="linha-item">
         <span style="font-size:12.5px">&#9888; <b>${esc(o.cliente)}</b> · pago ${o.data?brData(String(o.data).slice(0,10)):"—"} · ${fmtR$(o.valor)}
           ${o.idc?"":'<span class="tag ta">cadastro não encontrado</span>'}</span>
-        <span style="white-space:nowrap">${o.idc?`<button class="btn btp btsm" onclick="prepCliente('${esc(o.idc)}');telaClientes()">abrir cliente</button>`:""}
+        <span style="white-space:nowrap">${o.idc?`<button class="btn btp btsm" onclick="irParaCliente('${esc(o.idc)}')">abrir cliente</button>`:""}
           <button class="btn bts btsm" onclick='justificarEsteira(${JSON.stringify(o.chave)},${JSON.stringify(o.cliente)})' title="registrar por que este cliente NÃO precisa de tarefa — sai do alerta e o motivo fica visível a todas as heads">&#9997; justificar</button></span></div>`).join("")||'<div class="vazio">Todos justificados. ✅</div>'}
       ${semTJust.length?`<details style="margin-top:4px"><summary style="cursor:pointer;font-size:11.5px;color:var(--gray)">justificados — sem necessidade de tarefa (${semTJust.length})</summary>
         ${semTJust.map(o=>{const j=justPor[o.chave];return `<div class="linha-item"><span style="font-size:12px"><b>${esc(o.cliente)}</b> · pago ${o.data?brData(String(o.data).slice(0,10)):"—"} · ${fmtR$(o.valor)}
@@ -6870,7 +6873,7 @@ async function telaCentral(){
       if(!ta.length)return "";
       return `<div class="painel" style="border-left:4px solid #7F6000">
         <div class="bloco-t" style="color:#7F6000">&#129518; TAX aguardando cálculo — cobrar o retorno (${ta.length})</div>
-        ${ta.map(o=>`<div class="linha-item" style="cursor:pointer" onclick="prepCliente('${esc(o.c.id_cliente)}');telaClientes()">
+        ${ta.map(o=>`<div class="linha-item" style="cursor:pointer" onclick="irParaCliente('${esc(o.c.id_cliente)}')">
           <span style="font-size:12.5px"><b>${esc(o.c.nome)}</b>${o.c.assessor_responsavel?` · ${esc(o.c.assessor_responsavel)}`:""}</span>
           <b style="color:${o.d>=5?"var(--red)":"#7F6000"}">${o.d!=null?"há "+o.d+"d":"—"}</b></div>`).join("")}</div>`;
     })()}
@@ -8939,6 +8942,13 @@ function desenhaClientes(){
         ${(E._assPorCli&&E._assPorCli[c.id_cliente])?`<span class="tag" style="background:var(--gray-lt);color:var(--navy)" title="assessor(es) com as tarefas ativas deste cliente">&#128100; ${esc([...E._assPorCli[c.id_cliente]].sort().join(" · "))}</span>`:""}</div></summary>
       <div style="padding:4px 12px 12px" id="cb-${esc(c.id_cliente)}"></div></details>`).join("")+
     (fim<f.length?`<div style="text-align:center;margin:10px 0"><button class="btn btp" onclick="E._clPag++;desenhaClientes()">Carregar mais ${Math.min(PAG,f.length-fim)} (faltam ${f.length-fim})</button></div>`:"");
+  // 🎯 veio de um botão "abrir": expande o card direto (Eduarda, 01/12/2026)
+  if(E._cliFoco){const idf=E._cliFoco;
+    if(!ge("cd-"+idf)){const cf=(E._cli||{})[idf];const elq=ge("cl-q");
+      if(cf&&elq&&elq.value!==cf.nome){elq.value=cf.nome;E._clPag=0;return desenhaClientes();}}
+    E._cliFoco=null;const df=ge("cd-"+idf);
+    if(df){df.open=true;prepCliente(idf);
+      setTimeout(()=>{try{df.scrollIntoView({block:"start",behavior:"smooth"});}catch(e){}},80);}}
 }
 async function salvarPrazoSimplesCli(id,limpar){
   const el=ge("psn-"+id);const v=limpar?null:((el&&el.value)||null);
@@ -9184,7 +9194,7 @@ async function abordagemCentral(){
         ${String(p.obs||"").trim()?`<br><i style="font-size:11px;color:var(--gray)">"${esc(p.obs)}"</i>`:""}
         <span style="display:block;background:var(--gray-lt);border-radius:8px;padding:6px 9px;margin-top:4px;font-size:11px;line-height:1.55;color:var(--text)">${resumoDe(p).join("<br>")}</span></span>
       <span style="white-space:nowrap">
-        <button class="btn bts btsm" onclick="prepCliente('${esc(p.id_cliente)}');telaClientes()">abrir card</button>
+        <button class="btn bts btsm" onclick="irParaCliente('${esc(p.id_cliente)}')">abrir card</button>
         <button class="btn btg btsm" onclick="abDecidirUI('${esc(p.id)}',true)">&#10003; Autorizar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="abDecidirUI('${esc(p.id)}',false)">&#10007; Recusar</button></span></div>`).join("")}
     ${parados.length?`<div style="font-size:11px;font-weight:700;color:#B45309;margin-top:6px">&#9203; Autorizados sem proposta (5+ dias úteis)</div>
@@ -11183,7 +11193,7 @@ function montarFab(vend){
     +it("&#9201; Iniciar atividade (tempo)","abrirAvulsa");
 }
 // 📝 Nota rápida vinculada a um cliente (Bruna, 22/09/2026) — sem criar tarefa
-async function abrirNotaRapida(){
+async function abrirNotaRapida(idPre){
   modal2("&#128221; Nota rápida de cliente","Anote uma informação importante vinculada ao cliente",`
     <input class="fi" id="nr-q" placeholder="&#128269; Digite 2+ letras do cliente..." oninput="buscaNotaRapida()">
     <div id="nr-res" style="max-height:150px;overflow:auto"></div>
@@ -11192,7 +11202,13 @@ async function abrirNotaRapida(){
     <button class="btn btp btw" style="margin-top:8px" onclick="salvarNotaRapida()">&#128190; Salvar nota</button>`);
   E._nrCli=null;
   if(!E._clsTodos||!E._clsTodos.length){try{E._clsTodos=await DB.clientes("");E._cli={};E._clsTodos.forEach(c=>E._cli[c.id_cliente]=c);}catch(e){}}
+  // 📝 pedido da Eduarda/Bruna (01/12/2026): nos botões do GPS a nota já vem
+  // com o cliente escolhido — "fazer tudo por ali", sem buscar de novo
+  if(idPre&&typeof idPre==="string")try{escolherNotaRapida(idPre);}catch(e){}
 }
+// 🎯 "abrir" de verdade (Eduarda, 01/12/2026): em vez de largar na busca da
+// Gestão, vai para a tela já com o CARD do cliente expandido e rolado até ele
+function irParaCliente(id){E._cliFoco=id;telaClientes();}
 function buscaNotaRapida(){
   const q=(ge("nr-q").value||"").trim();const box=ge("nr-res");
   if(q.length<2){box.innerHTML="";return;}
