@@ -868,6 +868,16 @@ def main():
         sincronizar_comercial(sess, aba_usada, hoje.replace(day=1).isoformat())
     except Exception as e:
         print(f"comercial: falhou sem afetar a cobrança — {e}")
+    # virada de mês (caso real da Bruna, 01/12/2026): pagamento de 30/11 baixado
+    # na aba NOVEMBRO já em 1º/12 ficava invisível (o robô só lia o mês corrente).
+    # Até o dia 7, relê também a aba do mês ANTERIOR para pegar baixas tardias.
+    if hoje.day <= 7:
+        mes_ant = hoje.replace(day=1) - _td(days=1)
+        aba_ant = f"{MESES[mes_ant.month - 1]} {str(mes_ant.year)[-2:]}"
+        try:
+            sincronizar_comercial(sess, aba_ant, mes_ant.replace(day=1).isoformat())
+        except Exception as e:
+            print(f"comercial mês anterior ({aba_ant}): falhou sem afetar o resto — {e}")
     # metas do mês (aba PROJEÇÕES) — meta conjunta + individuais
     try:
         sincronizar_metas(sess)
