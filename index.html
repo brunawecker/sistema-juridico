@@ -3502,8 +3502,9 @@ function desenharCard(t,hist){
   // os itens enquanto desenvolve; progresso compartilhado (quem marcou fica registrado)
   if(CHECKLIST_OPS[t.operacao]&&!levFechada(t))h+=levBoxHTML(t);
   else if(CHECKLIST_OPS[t.operacao])h+=`<div class="bloco"><div class="bloco-t">&#128221; Levantamento (tarefa concluída)</div>
-    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">O que o assessor preencheu ficou salvo — baixe os dados crus ou a versão comercial.</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">O que o responsável preencheu fica guardado no card — veja na tela ou baixe os documentos.</div>
     <div class="linha-acao" style="flex-wrap:wrap">
+      <button class="btn btp btsm" onclick="levVerDados('${esc(t.id_tarefa)}')">&#128203; Ver dados preenchidos</button>
       <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','doc')">&#128196; Parecer salvo (Word)</button>
       <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')">&#10024; Versão comercial (Word)</button></div></div>`;
   if(t.supervisao)h+=`<div class="bloco"><div class="bloco-t">Orientação da head</div>
@@ -4207,9 +4208,11 @@ function levParecerHTML(paraWord){
   const h4=t2=>`<div style="font-size:11.5px;color:#607D8B;font-weight:700;margin:9px 0 4px">${t2}</div>`;
   const o=L.sel.length?ORC.orcar(L.sel,v):null;
   const futRows=(L.l.fut_sim||[]).filter(r=>r.v!=null);
-  return `<div style="font-size:11px;font-weight:700;letter-spacing:.12em;color:#447F98;text-transform:uppercase">Villela Advogados</div>
-    <h2 style="font-size:16px;margin:4px 0 2px">Relatório da Situação Fiscal e Plano de Regularização</h2>
-    <div style="font-size:11.5px;color:#607D8B;margin-bottom:12px">${L.variante==="COM"?"Cliente com contrato ativo":"Prospecção — sem contrato ativo"} · ${esc(cli.nome)} · ${esc(cli.cnpj)} · gerado do levantamento em ${hoje} por ${esc(E.perfil.nome_sistema)}</div>
+  return `<table style="width:100%;border-collapse:collapse;margin-bottom:14px"><tr><td style="background:#2C6E8A;color:#FFFFFF;padding:14px 18px">
+      <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA</div>
+      <div style="font-size:16pt;font-weight:700;margin:3px 0 2px">Relatório da Situação Fiscal e Plano de Regularização</div>
+      <div style="font-size:9pt">${esc(cli.nome)}${cli.mun?" · "+esc(cli.mun):""}</div>
+      <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj)} · ${L.variante==="COM"?"cliente com contrato ativo":"prospecção"} · gerado em ${hoje} por ${esc(E.perfil.nome_sistema)}</div></td></tr></table>
     ${h3("1. Dados cadastrais")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${cli.regime?li("Regime tributário",esc(cli.regime)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
     ${h3("2. Receita Federal")}
@@ -4260,6 +4263,40 @@ function levParecerHTML(paraWord){
     ${o&&o.blocos.some(b=>b.alerta!=="vermelho")?`<p style="font-size:13px">${esc(levTextoProposta()).replace(/\n/g,"<br>")}</p>`:`<p style="color:#607D8B;font-size:12px">— marque os produtos na aba Precificação e as condições entram aqui sozinhas —</p>`}
     ${(x.validade_proposta||"").trim()?`<p style="font-size:13px"><b>Proposta válida até ${brData(x.validade_proposta)}.</b></p>`:""}
     <div style="font-size:11px;color:#607D8B;font-style:italic;margin-top:14px">Versão de trabalho gerada pelo sistema a partir do levantamento — revise antes de enviar ao cliente.</div>`;}
+// 📋 Ver dados preenchidos (Bruna, 02/12/2026): a ficha salva no banco vira
+// uma visualização somente-leitura no card da operação — mesmo concluída,
+// a head enxerga exatamente o que o responsável preencheu, campo a campo
+async function levVerDados(id){
+  let reg;try{reg=await DB.levantamentoDe(id);}catch(e){return toast("Erro: "+e.message,"erro");}
+  const d=(reg&&reg.dados)||null;
+  if(!d||(!d.v&&!d.x)){return toast("Esta tarefa não tem ficha preenchida salva.","erro");}
+  const guarda=E._lev;
+  E._lev={v:d.v||{},x:d.x||{},l:d.l||{},sel:d.sel||[],aj:d.aj||{},variante:d.variante||""};
+  const F=ORC.fmt,v=E._lev.v,x=E._lev.x,l=E._lev.l;
+  const linha=(r,val)=>`<tr><td style="color:var(--gray);padding:3px 10px 3px 0;border-bottom:1px dashed var(--border);font-size:12.5px">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed var(--border);font-family:'DM Mono',monospace;font-size:12.5px">${val}</td></tr>`;
+  let h="";
+  try{
+    levFichaDef(v).forEach(sec=>{
+      let rs="";
+      (sec.itens||[]).forEach(it=>{
+        if(it.so&&!it.so())return;
+        let val=null;
+        if(it.tipo==="num"||it.tipo==="int"){if(v[it.id]!=null)val=it.tipo==="int"?String(Math.round(v[it.id])):F(v[it.id]);}
+        else if(it.tipo==="date"){if((x[it.id]||"").trim())val=brData(x[it.id]);}
+        else if(it.tipo==="seg"||it.tipo==="txt"){if((x[it.id]||"").trim())val=esc(x[it.id]).replace(/\n/g,"<br>");}
+        else if(it.tipo==="rep"){const rows=(l[it.g||it.id]||[]).filter(r2=>r2.mod||r2.total!=null);
+          if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
+        else if(it.tipo==="fut"){const rows=(l.fut_sim||[]).filter(r2=>r2.v!=null);
+          if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
+        if(val!=null&&val!=="")rs+=linha(esc(it.r||it.id),val);});
+      if(rs)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy);margin:12px 0 4px">${esc(sec.t)}</div><table style="width:100%;border-collapse:collapse">${rs}</table>`;});
+  }catch(e){h=`<div style="font-size:12px;color:var(--red)">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
+  E._lev=guarda;
+  const quem=reg&&reg.autor?` · preenchida por <b>${esc(reg.autor)}</b>`:"";
+  const quando=reg&&reg.atualizado?` · última gravação ${new Date(reg.atualizado).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}`:"";
+  modal2("&#128203; Dados preenchidos no levantamento",
+    `Somente leitura — espelho do que foi gravado na ficha${quem}${quando}`,
+    h||`<div style="font-size:12px;color:var(--gray)">Nenhum campo preenchido.</div>`);}
 function levDownloadDoc(miolo,nomeBase){
   const html=`<html><head><meta charset="utf-8"><title>${esc(nomeBase)}</title></head><body style="font-family:Calibri,Arial,sans-serif;font-size:12pt">${miolo}</body></html>`;
   const blob=new Blob(["﻿"+html],{type:"application/msword"});
