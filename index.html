@@ -2759,11 +2759,12 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       why:"O fim de dia dele grava cada contato — silêncio também é dado.",bt:""});}
   const ruaV=rua.reduce((s,p)=>s+(+p.valor_num||0),0);
   const nCart=(cls||[]).filter(c=>String(c.head||"").trim()===eu&&c.situacao==="OFICIAL").length;
-  // regra da Bruna (01/12): o que faltar da EQUIPE (meta 115%) é das heads,
-  // dividido igualmente pelas 3 — produção própria é informativa
+  // regra da Bruna (02/12): meta das HEADS é UMA só, conjunta e INTEGRAL das
+  // três — o mesmo número cobrado de cada uma; o andamento é a soma do que as
+  // 3 pagaram. Produção própria aparece como informação.
   const gapHtml=extra?`<div style="background:linear-gradient(135deg,var(--navy),var(--navy-lt));color:#fff;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-bottom:8px">
-    🎯 Falta da EQUIPE (meta 115%: ${fmtR$(extra.metaEq||0)}): <b style="font-family:'DM Mono',monospace">${fmtR$(extra.faltaEq||0)}</b>
-    → <b>sua parte: <span style="font-family:'DM Mono',monospace">${fmtR$(extra.cota||0)}</span></b> (cobrada igualmente das 3)
+    🎯 Meta das HEADS (conjunta e integral das 3): <b style="font-family:'DM Mono',monospace">${fmtR$(extra.pagoH||0)}</b> de ${fmtR$(extra.metaH||0)}
+    — faltam <b style="font-family:'DM Mono',monospace">${fmtR$(Math.max(0,(extra.metaH||0)-(extra.pagoH||0)))}</b> para vocês três
     · sua produção na janela: ${fmtR$(extra.pagoMeu||0)} · na rua: <b>${fmtR$(ruaV)}</b> em ${rua.length} proposta(s) · 🏢 carteira: <b>${nCart}</b> cliente(s)</div>`:null;
   return {nome:eu,acoes,marc,_titulo:"🧭 PLANO DO DIA — SUA CARTEIRA",_dez:pddDezHtml(eu),
     _gapHtml:gapHtml,_cart:`🏢 sua carteira: <b>${nCart}</b> cliente(s) oficiais`,
@@ -6749,8 +6750,7 @@ async function telaCentral(){
   // paradas, caminho ticket, ativos sem cuidado e o diário do Nicholas
   E._pddData=null;
   try{const [hdD,marcasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas()]);
-    const faltaEq=Math.max(0,metaTot-pagoTot);
-    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{faltaEq,cota:faltaEq/3,pagoMeu,metaEq:metaTot});
+    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{metaH:metaJanelaDe("HEADS",0),pagoH:pagoHeads,pagoMeu});
   }catch(e){}
   // 🧠 aprendizado do follow-up: cada head vê só a si; admin vê as três
   const fuAp={};(tm||[]).forEach(r=>{if(String(r.texto||"").indexOf("📞 Follow-up")<0)return;
@@ -6864,12 +6864,7 @@ async function telaCentral(){
               <span style="font-size:11px">${r.nNovas?`&#128221; <b>${r.nNovas}</b> proposta(s) nova(s) nos últimos 15d (${fmtR$(r.novasV)})`:`<b style="color:#B45309">&#128221; sem proposta nova há 15d+</b>`}${r.nParadas?` · <b style="color:var(--red)">&#9888; ${r.nParadas} parada(s) 15d+ sem movimento</b>`:""}</span></span>
             <span style="font-size:12px;color:${cor};font-weight:700;white-space:nowrap">${rot}</span></div>`;}).join("")}
         <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
-    ${`<div class="painel"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
-        <div class="bloco-t">&#127919; RESPONSABILIDADE DAS HEADS — o que faltar da EQUIPE é de vocês três, em partes iguais</div>
-        <span style="font-size:12.5px">falta <b style="color:var(--amber)">${fmtR$(Math.max(0,metaTot-pagoTot))}</b> da equipe (meta 115%)
-        → <b style="color:var(--navy)">${fmtR$(Math.max(0,metaTot-pagoTot)/3)} cada</b>
-        <span style="color:var(--gray)">· produção própria: Bruna ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Bruna").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))} · Danielly ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Danielly").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))} · Eduarda ${fmtR$(pagosMes.filter(x=>String(x.credito||"").trim()==="Eduarda").reduce((a2,x)=>a2+(+x.valor_liquido||0),0))}</span></span></div>
-        <div class="cap" style="margin-top:5px"><div style="width:${Math.min(100,Math.round(pagoTot/Math.max(1,metaTot)*100))}%;background:var(--navy)"></div></div></div>`}
+    ${tarjaMeta("Meta das HEADS — conjunta e INTEGRAL das três (o mesmo número vale para cada uma; anda pela soma dos pagamentos de vocês)",metaJanelaDe("HEADS",0),pagoHeads)}
     <div id="ct-redir"></div>
     <div id="ct-abord"></div>
     <div id="ct-corr"></div>
