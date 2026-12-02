@@ -5274,10 +5274,12 @@ async function gateEtapaOk(){
   const t=E.atual,v=ge("eg-etapa").value;
   if(!v){toast("Escolha a etapa — é ela que deixa as listas visuais para todo mundo.","erro");return;}
   const mudou=v!==(t.etapa||"");
+  if(mudou&&!(await etapaLaudoGate(t,v)))return;
   if(mudou){
     try{await DB.tarefaUpdate(t,{campos:{etapa:v,etapa_dt:hojeISO()},
       hist_texto:`📍 Etapa: ${t.etapa||"—"} → ${v} (confirmada ao ${E._etapaDepois==="encerrar"?"encerrar":"concluir"})`,hist_tipo:"HISTORICO"});}
     catch(e){toast("Erro: "+e.message,"erro");return;}
+    await etapaLaudoAvisa(t);
     t.etapa=v;t.etapa_dt=hojeISO();}
   E._etapaGateOk=true;fecharModal2();
   (E._etapaDepois==="encerrar"?abrirEncerrar:concluirTarefa)();
@@ -5655,12 +5657,33 @@ async function cfgEtapaApagar(id){
   try{await DB.etapaCfgDel(id);}catch(e){toast("Erro: "+e.message,"erro");return;}
   await cfgEtapasReload();cfgEtapasLista();toast("Etapa apagada.","ok");
 }
+// portão "Aguardando laudo/reclassificação" (Bruna, 02/12/2026): só estaciona
+// a operação nessa etapa se a tarefa de LAUDO do cliente já estiver lançada —
+// e o laudo recebe no histórico a instrução de, no DEFERIMENTO, dar andamento
+// na tarefa que ficou aguardando.
+async function etapaLaudoGate(t,etapaNova){
+  E._gateLaudoRef=null;
+  if(!/aguardando laudo/i.test(etapaNova||""))return true;
+  let todas=(E._todasBanco&&E._todasBanco.length)?E._todasBanco:null;
+  if(!todas){try{todas=await DB.tarefas();}catch(e){todas=E.tarefas||[];}}
+  const laudo=(todas||[]).find(x=>x.id_cliente===t.id_cliente&&x.id_tarefa!==t.id_tarefa
+    &&/laudo|capag|\bopf\b/i.test(String(x.operacao||""))
+    &&!/ENCERR/i.test(String(x.status_tarefa||"")));
+  if(!laudo){toast('Para usar "Aguardando laudo/reclassificação", lance antes a tarefa de LAUDO (reclassificação da CAPAG) deste cliente — é o deferimento dela que destrava esta operação.',"erro");return false;}
+  E._gateLaudoRef=laudo;return true;}
+async function etapaLaudoAvisa(t){
+  const l=E._gateLaudoRef;E._gateLaudoRef=null;if(!l)return;
+  try{await DB.nota({id_tarefa:l.id_tarefa,id_cliente:l.id_cliente,tipo:"HISTORICO",
+    texto:`🔗 A tarefa de ${String(t.operacao||"TIS")} (${t.id_tarefa}) deste cliente está em "Aguardando laudo/reclassificação": com o DEFERIMENTO deste laudo, dar andamento na tarefa existente de ${String(t.operacao||"TIS")}.`});
+    toast("Anotado na tarefa de laudo ("+l.id_tarefa+"): no deferimento, dar andamento na "+t.id_tarefa+".","ok");}catch(e){}}
 async function salvarEtapa(){
   const t=E.atual,v=ge("et-in").value;
   const mudou=v!==(t.etapa||"");
+  if(mudou&&!(await etapaLaudoGate(t,v)))return;
   try{await DB.tarefaUpdate(t,{campos:{etapa:v||null,etapa_dt:v?(mudou?hojeISO():(t.etapa_dt||hojeISO())):null},
     hist_texto:mudou?`📍 Etapa: ${t.etapa||"—"} → ${v||"—"}`:null,hist_tipo:"HISTORICO"});}
   catch(e){toast("Erro: "+e.message,"erro");return;}
+  if(mudou)await etapaLaudoAvisa(t);
   t.etapa=v||null;if(mudou)t.etapa_dt=v?hojeISO():null;
   toast("Etapa registrada!","ok");abrirTarefa(t.id_tarefa);}
 function abrirCorrecao(){const t=E.atual;
