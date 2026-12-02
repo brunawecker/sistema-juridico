@@ -9201,6 +9201,10 @@ async function abordagemCentral(){
     const idc=p0.id_cliente,L=[];
     const tsC=(ts||[]).filter(t=>t.id_tarefa&&t.id_cliente===idc
       &&!String(t.cliente||"").startsWith("📌")&&String(t.status_tarefa||"")!=="TAREFA FIXA");
+    // ⚖️ pedido do Ygor via Bruna (02/12/2026): prescrição ativa é alerta DA
+    // HEAD na hora de aprovar — em vermelho, no topo do resumo
+    tsC.filter(t=>/prescri/i.test(t.operacao||"")).forEach(t=>
+      L.push(`<b style="color:var(--red)">⚖️ MONITORAMENTO DE PRESCRIÇÃO ATIVO — ${esc(t.operacao)} com ${esc(t.assessor||"—")} (${esc(t.id_tarefa)})</b> · aprovar só se a abordagem não envolver os MESMOS débitos`));
     if(tsC.length)L.push("📋 "+tsC.length+" tarefa(s) ativa(s): "+esc([...new Set(tsC.map(t=>(t.operacao||"?")+(t.assessor?" (c/ "+t.assessor+")":"")))].slice(0,4).join(" · ")));
     else L.push("📋 <b>sem tarefa ativa</b>");
     const nProps=L.length;
@@ -12404,7 +12408,7 @@ async function abrirProposta(){
   modal2("&#128221; Lançar proposta comercial","Conta como compromisso do dia",`
     <div class="bloco-t">Cliente *</div>
     <input class="fi" id="pr-q" placeholder="&#128269; Buscar cliente existente..." oninput="buscaPrCli()">
-    <div id="pr-res" style="max-height:120px;overflow:auto"></div><div id="pr-sel" style="font-size:12px;color:var(--green)"></div><div id="pr-presc"></div>
+    <div id="pr-res" style="max-height:120px;overflow:auto"></div><div id="pr-sel" style="font-size:12px;color:var(--green)"></div>
     <label style="font-size:12px"><input type="checkbox" id="pr-novo" onchange="ge('pr-novo-w').style.display=this.checked?'block':'none';if(this.checked){E._prCli=null;ge('pr-sel').textContent='';}avisaPropDup()"> É cliente novo (prospecção)</label>
     <div id="pr-novo-w" style="display:none;margin-top:4px">
       <input class="fi" id="pr-nnome" placeholder="Nome / Razão social do prospect" oninput="avisaPropDup()">
@@ -12479,26 +12483,8 @@ function selPrExtra(id){const c=(E._cli||{})[id];if(!c)return;
   E._prExtras=E._prExtras||[];
   if(E._prExtras.some(x=>x.id_cliente===id))return;
   E._prExtras.push({id_cliente:id,nome:c.nome});
-  ge("pr-xq").value="";ge("pr-xres").innerHTML="";desenhaPrExtras();avisaPrescricao();}
-function tiraPrExtra(id){E._prExtras=(E._prExtras||[]).filter(x=>x.id_cliente!==id);desenhaPrExtras();avisaPrescricao();}
-// ⚖️ pedido do Ygor (16/11/2026, aplicado 02/12): cliente com MONITORAMENTO DE
-// PRESCRIÇÃO ativo (operação contendo "prescri") acende alerta ao lançar
-// proposta — quem lança confirma com o responsável se não são os MESMOS
-// débitos, para uma estratégia não atropelar a outra
-async function avisaPrescricao(){
-  const box=ge("pr-presc");if(!box)return;box.innerHTML="";
-  const ids=[E._prCli&&E._prCli.id_cliente,...(E._prExtras||[]).map(x2=>x2.id_cliente)].filter(Boolean);
-  if(!ids.length)return;
-  let ts=(E._todasBanco&&E._todasBanco.length)?E._todasBanco:E._tsPresc;
-  if(!ts){try{ts=E._tsPresc=await DB.tarefas();}catch(e){return;}}
-  const mon=(ts||[]).filter(t=>t.id_tarefa&&ids.includes(t.id_cliente)
-    &&/prescri/i.test(t.operacao||"")&&!String(t.status_tarefa||"").includes("EM DIA"));
-  if(!mon.length)return;
-  box.innerHTML=`<div style="background:#FDEBEA;border:1px solid #F0B9B3;border-left:4px solid var(--red);border-radius:9px;padding:9px 12px;margin:8px 0;font-size:12.5px">
-    <b style="color:var(--red)">⚖️ Monitoramento de prescrição ATIVO neste cliente</b>
-    ${mon.map(t=>`<div style="margin-top:3px">• <b>${esc(t.operacao)}</b> com <b>${esc(t.assessor||"—")}</b> (${esc(t.id_tarefa)})
-      <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(t.id_tarefa)})'>abrir tarefa</button></div>`).join("")}
-    <div style="font-size:11px;color:#8A4B3B;margin-top:5px">Parte dos débitos pode estar aguardando prescrever. Antes de enviar, confirme com o responsável se a proposta <b>não envolve os mesmos débitos</b> — para uma estratégia não atropelar a outra.</div></div>`;}
+  ge("pr-xq").value="";ge("pr-xres").innerHTML="";desenhaPrExtras();}
+function tiraPrExtra(id){E._prExtras=(E._prExtras||[]).filter(x=>x.id_cliente!==id);desenhaPrExtras();}
 function desenhaPrExtras(){const el=ge("pr-xsel");if(!el)return;
   const l=E._prExtras||[];
   el.innerHTML=l.map(x=>`<span class="tag tda" style="margin:2px;font-size:11px">${esc(x.nome)} <b style="cursor:pointer" title="tirar da proposta" onclick='tiraPrExtra(${JSON.stringify(x.id_cliente)})'>&#10005;</b></span>`).join("")
@@ -12516,7 +12502,6 @@ function propostasAbertasDe(nome,idc){
        ||(alvo&&String(p.cliente||"").trim().toUpperCase()===alvo)));}
 function avisaPropDup(){
   const box=ge("pr-dup");if(!box)return;
-  avisaPrescricao();   // ⚖️ alerta de prescrição acompanha toda troca de cliente
   const novo=ge("pr-novo")&&ge("pr-novo").checked;
   const nome=novo?(ge("pr-nnome").value||""):(E._prCli?E._prCli.nome:"");
   const idc=(!novo&&E._prCli)?E._prCli.id_cliente:"";
