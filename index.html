@@ -12805,6 +12805,54 @@ async function retomarSessaoAtiva(){
   catch(e){}
 }
 
+// ===== CNPJ/CPF: clique duplo copia SÓ OS NÚMEROS (Bruna, 02/12/2026) =====
+// Vale em qualquer lugar do site onde apareça um CNPJ ou CPF (texto de cartão,
+// tabela, ficha ou campo de formulário): dois cliques em cima do número copiam
+// os dígitos sem ponto, traço e barra. Nada é editado nem trocado na tela.
+function docSobCursor(texto,pos){
+  // devolve {ini,fim,dig} do CNPJ/CPF que cobre a posição 'pos' do texto
+  const re=/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g;
+  let m;
+  while((m=re.exec(texto))){
+    const ini=m.index,fim=ini+m[0].length;
+    // colado em outro dígito = é outra coisa (nº de processo, telefone longo)
+    if(ini>0&&/\d/.test(texto[ini-1]))continue;
+    if(fim<texto.length&&/\d/.test(texto[fim]))continue;
+    const dig=m[0].replace(/\D/g,"");
+    if(dig.length!==11&&dig.length!==14)continue;
+    if(pos>=ini&&pos<=fim)return {ini,fim,dig};
+  }
+  return null;
+}
+async function copiarDigitos(dig){
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(dig);return true;}}catch(e){}
+  try{const ta=ce("textarea");ta.value=dig;ta.setAttribute("readonly","");
+    ta.style.cssText="position:fixed;top:0;left:0;opacity:0";document.body.appendChild(ta);
+    ta.select();const ok=document.execCommand("copy");ta.remove();return !!ok;}
+  catch(e){return false;}
+}
+document.addEventListener("dblclick",ev=>{
+  try{
+    const el=ev.target;let hit=null;
+    if(el&&/^(INPUT|TEXTAREA)$/.test(el.tagName||"")){
+      if(/password/i.test(el.type||""))return;
+      hit=docSobCursor(String(el.value||""),el.selectionStart||0);
+      if(hit){try{el.setSelectionRange(hit.ini,hit.fim);}catch(e){}}
+    }else{
+      const sel=window.getSelection();if(!sel||!sel.anchorNode)return;
+      let node=sel.anchorNode;
+      if(node.nodeType!==3){node=[...node.childNodes].find(n=>n.nodeType===3&&/\d/.test(n.textContent||""))||null;if(!node)return;}
+      hit=docSobCursor(String(node.textContent||""),sel.anchorOffset||0);
+      // realce: o número inteiro fica selecionado (e não só um pedaço)
+      if(hit){try{const r=document.createRange();r.setStart(node,hit.ini);r.setEnd(node,hit.fim);sel.removeAllRanges();sel.addRange(r);}catch(e){}}
+    }
+    if(!hit)return;
+    const rot=hit.dig.length===14?"CNPJ":"CPF";
+    copiarDigitos(hit.dig).then(ok=>toast(ok?`✓ ${rot} copiado só com números: ${hit.dig}`
+      :"Não consegui copiar — selecione o número e use Ctrl+C.",ok?"ok":"erro"));
+  }catch(e){}
+});
+
 iniciar();
 </script>
 </body>
