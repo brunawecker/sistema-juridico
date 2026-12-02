@@ -491,8 +491,11 @@ const mesMetaDe=m=>ehSupermes(m)?SUPERMES.ancora:String(m||"").slice(0,10);
 // EQUIPE no patamar de 115% (degrau máximo da campanha — decisão da Bruna,
 // 01/12/2026): o que faltar DESSA meta é responsabilidade das heads, em
 // partes iguais entre as 3 (a produção própria de cada uma é só informativa).
-const SUPERMES_METAS={EQUIPE:1567117.63,HEADS:400000,Madu:321287.73,Malu:203725.29,
-  Ygor:178651.41,Thiago:78355.88,Nicholas:54849.12,"João":70520.29,Laura:32880.85};
+// REDUÇÃO de 9,5% (painel da Bruna, 02/12/2026): meta oficial 115% caiu de
+// 1.567.117,63 para 1.418.206,00 e as individuais foram recalculadas.
+// Batendo a oficial, folga de 28 a 30/12.
+const SUPERMES_METAS={EQUIPE:1418206.00,HEADS:567282.40,Madu:290758.13,Malu:184366.78,
+  Ygor:161675.48,Thiago:70910.30,Nicholas:49637.21,"João":63819.27,Laura:29756.43};
 const metaJanelaDe=(nome,fb)=>ehSupermes(hojeISO().slice(0,7)+"-01")&&SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]!=null
   ?SUPERMES_METAS[loginDe(String(nome||"").trim())||nome]:+(fb||0);
 const mesNaJanela=(x,m)=>ehSupermes(m)?SUPERMES.meses.includes(String(x||"").slice(0,10)):String(x||"").slice(0,10)===String(m||"").slice(0,10);
@@ -537,7 +540,7 @@ function bingoSupermesHtml(mesISO,pags){
 function degrausSupermesHtml(mesISO,d){
   if(!ehSupermes(mesISO))return "";
   const pago=d.pago||0,proj=d.proj||0,esp=d.esperado||0,cober=pago+proj+esp;
-  const dg=[[1430846.53,"Degrau 1 · 105%","0,25%"],[1498982.08,"Degrau 2 · 110%","0,50%"],[1567117.63,"Degrau 3 · 115% — meta final","0,75%"]];
+  const dg=[[1294884.00,"Degrau 1 · 105%","0,25%"],[1356545.00,"Degrau 2 · 110%","0,50%"],[1418206.00,"Degrau 3 · 115% — META OFICIAL (folga 28–30/12)","0,75%"]];
   const topo=dg[2][0];
   const pc=v=>Math.max(0,Math.min(100,v/topo*100));
   const wP=pc(pago),wJ=Math.min(pc(proj),100-wP),wE=Math.min(pc(esp),Math.max(0,100-wP-wJ));
@@ -549,13 +552,13 @@ function degrausSupermesHtml(mesISO,d){
         <div style="width:${wP}%;background:var(--green)" title="pago"></div>
         <div style="width:${wJ}%;background:var(--navy)" title="boletos na rua"></div>
         <div style="width:${wE}%;background:var(--amber)" title="propostas na taxa de mercado"></div></div>
-      ${marca(1362710.98,"meta 100%")}${marca(dg[0][0],"105%")}${marca(dg[1][0],"110%")}${marca(dg[2][0],"115%")}</div>
+      ${marca(1233223.00,"meta 100%")}${marca(dg[0][0],"105%")}${marca(dg[1][0],"110%")}${marca(dg[2][0],"115%")}</div>
     <div style="font-size:11.5px;color:var(--gray);margin-bottom:8px">&#9989; pago <b style="color:var(--green)">${fmtR$(pago)}</b> · &#128196; boletos na rua <b style="color:var(--navy)">${fmtR$(proj)}</b> · &#128221; ${d.nRua||0} proposta(s) na rua somando ${fmtR$(d.rua||0)} (na taxa média de ${Math.round(TAXA_FECHAMENTO_MERCADO*100)}% rendem <b style="color:var(--amber)">~${fmtR$(esp)}</b>) · projeção total: <b>${fmtR$(cober)}</b></div>
     ${dg.map(g=>{const ok=pago>=g[0];
       return `<div class="linha-item"><span style="font-size:12.5px">${ok?"&#9989;":"&#11036;"} <b>${g[1]}</b> — ${fmtR$(g[0])} · bônus de ${g[2]} sobre a produção direta</span>
         <span style="font-size:12px;white-space:nowrap">${ok?"<b style='color:var(--green)'>BATIDO! &#127881;</b>"
           :"falta <b>"+fmtR$(g[0]-pago)+"</b>"+(cober>=g[0]?" · <b style='color:var(--green)'>a projeção cobre ✓</b>":" · <span style='color:#B45309'>nem com a projeção — faltam "+fmtR$(g[0]-cober)+" de pipeline</span>")}</span></div>`;}).join("")}
-    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Meta-base conjunta: ${fmtR$(1362710.98)}. Não bateu em novembro? Ainda bate em dezembro — a conta soma os dois meses (campanha 03/11 a 30/12).</div></div>`;}
+    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Meta-base (100%): ${fmtR$(1233223.00)} · META OFICIAL (115%): ${fmtR$(1418206.00)} — batendo, <b>folga de 28 a 30/12</b>. Não bateu em novembro? Ainda bate em dezembro — a conta soma os dois meses (campanha 03/11 a 30/12). Metas reduzidas em 9,5% em 02/12.</div></div>`;}
 const _dtLanc=p=>{const s=String(p.data_lancamento_dt||p.data_proposta_dt||"").slice(0,10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s)?new Date(s+"T12:00:00"):null;};
 const diasReserva=p=>{const d=_dtLanc(p);if(!d)return null;const h0=new Date();h0.setHours(12,0,0,0);return Math.round((h0-d)/86400000);};
