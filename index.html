@@ -2568,7 +2568,7 @@ function montaPlanoComercial(nome,props,pags,metas,base,ativas,marcas,bolsRaw){
   // boletos em aberto dos clientes com tarefa ativa do alvo. Dedup (a planilha
   // repete parcela) por cliente+venc+valor.
   const vistos=new Set();
-  const bols=(bolsRaw||[]).filter(b=>{const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+  const bols=(bolsRaw||[]).filter(b=>{const k=b.linha!=null?"L"+b.linha:String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
     if(vistos.has(k))return false;vistos.add(k);return true;});
   const bPre=bols.filter(b=>b.venc>hjISO);
   const bHoje=bols.filter(b=>b.venc===hjISO);
@@ -2710,7 +2710,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       bt:`<button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(p.id_proposta)})'>abrir proposta</button>`});});
   // 3) 🔴 boletos de clientes SEM NENHUMA tarefa ativa — cobrança é da head
   const vist=new Set();
-  const bst=((hd&&hd.boletos_sem_tarefa)||[]).filter(b=>{const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+  const bst=((hd&&hd.boletos_sem_tarefa)||[]).filter(b=>{const k=b.linha!=null?"L"+b.linha:String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
     if(vist.has(k))return false;vist.add(k);return true;});
   if(bst.length){const gs=pddAgrupaBoletos(bst),nv=bst.filter(b=>b.venc<hjISO).length;
     acoes.push({ch:"h:cb",ico:"🔴",cor:"var(--red)",
@@ -2971,7 +2971,7 @@ async function telaMinhas(){
   try{const vist=new Set(),hjB=hojeISO();
     E._fuBols=(await DB.planoBoletos(nome)).filter(b=>{
       if(b.venc>hjB)return false;
-      const k=String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
+      const k=b.linha!=null?"L"+b.linha:String(b.cliente||"")+"|"+b.venc+"|"+b.valor;
       if(vist.has(k))return false;vist.add(k);return true;});}catch(e){}
   const pctCor=pct>90?"var(--red)":pct>70?"var(--amber)":"var(--green)";
   h+=`<div class="painel"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
