@@ -3356,7 +3356,7 @@ async function abrirTarefa(id){
     DB.sessaoConcluir(c.min).catch(()=>{});
     if(c.min>=1)DB.tempo({id_tarefa:ant.id_tarefa,id_cliente:ant.id_cliente,minutos:c.min}).catch(()=>{});
     if(c.nota)DB.nota({id_tarefa:ant.id_tarefa,id_cliente:ant.id_cliente,tipo:"HISTORICO",texto:c.nota}).catch(()=>{});}
-  E.atual=t;E._propGateOk=false;E._laudoGateOk=false;E._snGateOk=false;E._etapaGateOk=false;
+  E.atual=t;E._propGateOk=false;E._laudoGateOk=false;E._snGateOk=false;E._etapaGateOk=false;E._chkGateOk=false;
   t._consulta=!podeAgirNa(t);
   ge("m-titulo").textContent=t.cliente||"";
   ge("m-sub").innerHTML=`<span style="cursor:pointer" title="Clique para corrigir o tipo" onclick="editarOperacao()">${esc(t.operacao||"")} &#9998;</span> · ${esc(t.advogada||"")} · ${esc(t.check_||"")} · ${esc(t.assessor||"")}`;
@@ -3699,24 +3699,40 @@ async function chkObsSalvar(id){
 // 🔒 TRAVA na conclusão (23/11, adaptada em 24/11/2026): sem a FICHA de
 // levantamento completa, não conclui — tarefa antiga com o checklist de
 // caixinhas completo continua passando (legadoOk)
-function chkConfirmaConclusao(t){
+function chkConfirmaConclusao(t,depois){
   if(!CHECKLIST_OPS[t.operacao])return true;
   if(!E._lev||E._lev.tarefa!==t.id_tarefa){
     toast("📝 O levantamento ainda está carregando — aguarde um instante e tente de novo.","erro");return false;}
   if(E._lev.legadoOk)return true;
   const pend=levPendentes();
   if(!pend.length)return true;
+  if(E._chkGateOk)return true;
   const nomes=pend.slice(0,4).map(c=>'"'+String(c.r).split("(")[0].split("—")[0].trim()+'"').join(", ")+(pend.length>4?" e mais "+(pend.length-4):"");
-  // válvula (sugestão da equipe, 02/12/2026): dá p/ concluir com a ficha
-  // incompleta quando a pendência é do cliente (ex.: e-CAC não liberado) —
-  // mas só com justificativa, que vai para o histórico da tarefa
-  const jst=prompt("📝 Faltam "+pend.length+" campo(s) da ficha de levantamento: "+nomes+". (A ficha mostra todos com ● amarelo no topo; o que não se aplica: preencha 0 ou \"N/A\".)\n\nA pendência é do CLIENTE (ex.: e-CAC não liberado) e precisa concluir assim mesmo? Escreva a justificativa abaixo — ela fica registrada no histórico da tarefa.\n\nPara voltar e completar a ficha, cancele.");
-  if(jst===null)return false;
-  if(!jst.trim()){toast("Sem justificativa não dá para concluir com a ficha incompleta — complete a ficha ou escreva o motivo (ex.: aguardando liberação do e-CAC, cliente já cobrado).","erro");return false;}
+  // válvula (sugestão da equipe + ajuste da Bruna, 02/12/2026): dá p/ concluir
+  // com a ficha incompleta quando a pendência é do CLIENTE (ex.: e-CAC não
+  // liberado) — caixinha marcada, nota automática no histórico; a frequência
+  // escolhida no card vale (pode ser semanal/mensal, não precisa ser imediato)
+  E._chkDepois=depois||"concluir";E._chkPend=pend.length;
+  modal2("&#9203; Levantamento incompleto",esc(t.cliente),`
+    <div style="font-size:12.5px;margin-bottom:8px">Faltam <b>${pend.length}</b> campo(s) da ficha: ${esc(nomes)}.<br>
+    <span style="font-size:11.5px;color:var(--gray)">A ficha mostra todos com &#9679; amarelo no topo. O que não se aplica: preencha 0 ou "N/A".</span></div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;padding:9px 11px;background:var(--amber-lt);border:1px solid var(--amber);border-radius:8px;cursor:pointer">
+      <input type="checkbox" id="chk-cli" style="width:16px;height:16px">
+      <span>A pendência é de algo do <b>CLIENTE</b> (ex.: e-CAC não liberado) — e ele já foi cobrado</span></label>
+    <div style="font-size:11px;color:var(--gray);margin-top:6px">Com a caixinha marcada você conclui normalmente — e a <b>frequência escolhida no cartão vale</b> (pode ser SEMANAL ou MENSAL para cobrar o acesso; não precisa ficar no imediato/diário).</div>
+    <div class="linha-acao" style="gap:8px;margin-top:10px">
+      <button class="btn bts btw" style="flex:1" onclick="fecharModal2()">Voltar e completar a ficha</button>
+      <button class="btn btp btw" style="flex:1" onclick="chkGateOk()">&#10003; Concluir mesmo assim</button></div>`);
+  return false;
+}
+async function chkGateOk(){
+  const t=E.atual;if(!t)return;
+  if(!ge("chk-cli")||!ge("chk-cli").checked){
+    toast("Marque a caixinha confirmando que a pendência é do cliente — ou volte e complete a ficha.","erro");return;}
+  E._chkGateOk=true;fecharModal2();
   DB.nota({id_tarefa:t.id_tarefa,id_cliente:t.id_cliente,tipo:"ASSESSOR",
-    texto:"⚠ Concluída com o levantamento INCOMPLETO ("+pend.length+" campo(s) pendentes) — justificativa: "+jst.trim()}).catch(()=>{});
-  toast("Concluindo com a ficha incompleta — justificativa registrada no histórico.","ok");
-  return true;
+    texto:"⚠ Concluída com o levantamento INCOMPLETO ("+(E._chkPend||"?")+" campo(s) pendentes) — pendência do CLIENTE (ex.: e-CAC não liberado), caixinha confirmada ao concluir."}).catch(()=>{});
+  (E._chkDepois==="franq"?enviarParecerFranq:concluirTarefa)();
 }
 // ⏰ vigia (23/11, adaptado em 24/11/2026): card aberto 10 min sem preencher
 // a ficha de levantamento → alerta (repete a cada 10 min de inatividade)
@@ -5126,7 +5142,7 @@ async function salvarQueda(){
   t.queda_impedimento_dt=v;toast("Data de queda salva!","ok");abrirTarefa(t.id_tarefa);}
 async function enviarParecerFranq(){
   const s=E._parecerSol;if(!s)return;
-  if(E.atual&&!chkConfirmaConclusao(E.atual))return;
+  if(E.atual&&!chkConfirmaConclusao(E.atual,"franq"))return;
   if(E.atual&&CHECKLIST_OPS[E.atual.operacao]&&E._lev&&E._lev.tarefa===E.atual.id_tarefa)try{await levDocSnapshot();}catch(e){}
   const f=(ge("par-file").files||[])[0];
   if(!f){toast("Anexe o parecer antes de enviar.","erro");return;}
@@ -5873,7 +5889,7 @@ function fecharModal(){
     if(conta.min>=1&&E.atual)DB.tempo({id_tarefa:E.atual.id_tarefa,id_cliente:E.atual.id_cliente,minutos:conta.min}).catch(()=>{});
     if(conta.nota&&E.atual)DB.nota({id_tarefa:E.atual.id_tarefa,id_cliente:E.atual.id_cliente,tipo:"HISTORICO",texto:conta.nota}).catch(()=>{});}
   const pa=document.getElementById("pergunta-atividade");if(pa)pa.remove();
-  ge("modal").classList.remove("aberto");E.atual=null;E.timerIni=null;E._propGateOk=false;E._laudoGateOk=false;E._etapaGateOk=false;}
+  ge("modal").classList.remove("aberto");E.atual=null;E.timerIni=null;E._propGateOk=false;E._laudoGateOk=false;E._etapaGateOk=false;E._chkGateOk=false;}
 function modal2(titulo,sub,corpo){ge("m2-titulo").innerHTML=titulo;ge("m2-sub").innerHTML=sub;
   ge("m2-corpo").innerHTML=corpo;ge("modal2").classList.add("aberto");}
 function fecharModal2(){ge("modal2").classList.remove("aberto");}
