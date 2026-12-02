@@ -922,7 +922,7 @@ const S = {
   async snapAssessores(d){return okS(await supa.from("snapshot_assessor").select("*").eq("data_dt",d))||[];},
   async equipeSet(nome,campos){const r=await supa.from("equipe").update(campos).eq("nome_sistema",nome).select();okS(r);
     if(!(r.data||[]).length)throw new Error("Sem permissão (só admin) ou membro não encontrado.");return{ok:true};},
-  async equipeAusencia(nome,ate){return okS(await supa.rpc("equipe_ausencia",{p_nome:nome,p_ate:ate}));},
+  async equipeAusencia(nome,ate,de){return okS(await supa.rpc("equipe_ausencia",{p_nome:nome,p_ate:ate,p_de:de||null}));},
   async equipeAdd(m){okS(await supa.from("equipe").insert(m));return{ok:true};},
   async presencaPing(){try{await supa.from("presenca").upsert({nome:E.perfil.nome_sistema,ultima:new Date().toISOString()});}catch(e){}return{ok:true};},
   async presencas(){return okS(await supa.from("presenca").select("*"))||[];},
@@ -2125,10 +2125,13 @@ function erro(m){ge("conteudo").innerHTML=`<div class="vazio">&#9888; ${esc(m)}<
 // Tela de head: capacidades, permissões e tempos morarão no banco — mudar
 // aqui vale para todo mundo na próxima vez que abrirem o sistema.
 async function salvarAusencia(n){
+  const de=(ge("cfg-ausde-"+n)||{}).value||null;
   const d=ge("cfg-aus-"+n).value;
-  if(!d){toast("Escolha a data de volta (último dia de ausência).","erro");return;}
-  try{await DB.equipeAusencia(n,d);}catch(e){toast("Erro: "+e.message,"erro");return;}
-  E.equipe=await DB.equipe();toast(n+" marcado(a) como ausente até "+brData(d)+".","ok");telaConfig();}
+  if(!d){toast("Escolha a data de VOLTA (último dia de ausência).","erro");return;}
+  if(de&&de>d){toast("O início não pode ser depois da volta.","erro");return;}
+  try{await DB.equipeAusencia(n,d,de);}catch(e){toast("Erro: "+e.message,"erro");return;}
+  E.equipe=await DB.equipe();
+  toast(n+(de&&de>hojeISO()?" com ausência AGENDADA: "+brData(de)+" a "+brData(d)+" — só sai da régua quando começar.":" marcado(a) como ausente até "+brData(d)+"."),"ok");telaConfig();}
 async function limparAusencia(n){
   try{await DB.equipeAusencia(n,null);}catch(e){toast("Erro: "+e.message,"erro");return;}
   E.equipe=await DB.equipe();toast(n+" de volta ao jogo! 🎉","ok");telaConfig();}
@@ -2156,14 +2159,20 @@ async function telaConfig(){setNav("cfg","Configurações");carregando();
     <div class="linha-acao"><select class="fsel" id="cfg-et-op" onchange="cfgEtapasLista()"><option value="">— escolha a operação —</option>${cfgEtapasOps().map(o=>`<option>${esc(o)}</option>`).join("")}</select></div>
     <div id="cfg-et-lista" style="margin-top:6px"></div></div>
   <div class="painel"><div class="bloco-t">&#127958;&#65039; Férias / ausências</div>
-    <div style="font-size:11px;color:var(--gray);margin-bottom:6px">Quem está ausente sai da régua de recebimento, das sugestões de delegação e da esteira de novos clientes até a data de volta (inclusive). No dia seguinte à data, volta sozinho a tudo.</div>
+    <div style="font-size:11px;color:var(--gray);margin-bottom:6px">Marque o <b>período DE / A</b> (a = último dia ausente; no dia seguinte volta sozinho a tudo). Com data futura, a ausência fica <b>agendada</b>: a pessoa só sai da régua de recebimento, delegação e esteira quando o período começar. "DE" vazio = vale a partir de já.</div>
     ${nomes.map(n=>{const m=(E.equipe||[]).find(x=>x.nome_sistema===n)||{};
       const d=m.ausente_ate?String(m.ausente_ate).slice(0,10):"";
-      const ativa=d&&d>=hojeISO();
-      return `<div class="linha-item"><span>${esc(n)} ${ativa?`<span class="tag ta">&#127958;&#65039; ausente até ${brData(d)}</span>`:""}</span>
-      <span><input type="date" class="fsel" id="cfg-aus-${esc(n)}" value="${ativa?d:""}">
+      const de=m.ausente_de?String(m.ausente_de).slice(0,10):"";
+      const temReg=d&&d>=hojeISO();
+      const ativa=temReg&&(!de||de<=hojeISO());
+      const agendada=temReg&&de&&de>hojeISO();
+      return `<div class="linha-item"><span>${esc(n)}
+        ${ativa?`<span class="tag ta">&#127958;&#65039; ausente${de?" de "+brData(de):""} até ${brData(d)}</span>`:""}
+        ${agendada?`<span class="tag ts">&#128197; agendada: ${brData(de)} a ${brData(d)}</span>`:""}</span>
+      <span>de <input type="date" class="fsel" id="cfg-ausde-${esc(n)}" value="${temReg?de:""}" title="1º dia de ausência — vazio = a partir de já">
+      a <input type="date" class="fsel" id="cfg-aus-${esc(n)}" value="${temReg?d:""}" title="último dia de ausência (volta no dia seguinte)">
       <button class="btn btp btsm" onclick="salvarAusencia('${esc(n)}')">&#128190;</button>
-      ${ativa?`<button class="btn bts btsm" title="voltou antes" onclick="limparAusencia('${esc(n)}')">voltou</button>`:""}</span></div>`;}).join("")}</div>
+      ${temReg?`<button class="btn bts btsm" title="${ativa?"voltou antes":"cancelar o agendamento"}" onclick="limparAusencia('${esc(n)}')">${ativa?"voltou":"cancelar"}</button>`:""}</span></div>`;}).join("")}</div>
   <div class="painel"><div class="bloco-t">Quem pode corrigir e delegar impulso</div>
     <div style="font-size:11px;color:var(--gray);margin-bottom:6px">Em "delega para", marque quem pode RECEBER impulsos dessa pessoa. Nenhum marcado = pode delegar para todos.</div>
     ${nomes.map(n=>{const p=perDe(n);const dp=String(p.delega_para||"").split(",").map(s=>s.trim()).filter(Boolean);
@@ -6316,7 +6325,8 @@ async function telaDiario(dia){
     // férias (equipe.ausente_ate >= hoje) e home office hoje (prêmio/folga com
     // data de uso hoje) — para não cobrar quem está ausente
     const feriasAte={};(E.equipe||[]).forEach(m=>{const n=loginDe(String(m.nome_sistema||"").trim());
-      if(n&&m.ausente_ate&&String(m.ausente_ate).slice(0,10)>=hoje)feriasAte[n]=String(m.ausente_ate).slice(0,10);});
+      const dDe=m.ausente_de?String(m.ausente_de).slice(0,10):"";
+      if(n&&m.ausente_ate&&String(m.ausente_ate).slice(0,10)>=hoje&&(!dDe||dDe<=hoje))feriasAte[n]=String(m.ausente_ate).slice(0,10);});
     const homeHoje={};(premD||[]).forEach(x=>{if(EH_FOLGA.test(String(x.premio||""))
       &&String(x.data_uso||"").slice(0,10)===hoje)homeHoje[loginDe(String(x.pessoa||"").trim())]=true;});
     const stat={},S=n=>stat[n]=stat[n]||{naRua:0,parada:0,reserva:0,resItens:[],rec:0,recV:0};
@@ -11772,7 +11782,9 @@ async function fbRegrasSalvar(){
 function ausenteAte(n){
   const m=(E.equipe||[]).find(x=>x.nome_sistema===n);
   const d=m&&m.ausente_ate?String(m.ausente_ate).slice(0,10):"";
-  return d&&d>=hojeISO()?d:null;}
+  const de=m&&m.ausente_de?String(m.ausente_de).slice(0,10):"";
+  // período DE/A (Bruna, 02/12/2026): agendada no futuro ainda NÃO conta
+  return d&&d>=hojeISO()&&(!de||de<=hojeISO())?d:null;}
 function alvosCriacao(){
   const p=E.perfil||{};
   if(!/vendedor|comercial/i.test(p.cargo||""))return OPERACIONAIS;
