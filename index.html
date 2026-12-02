@@ -3707,8 +3707,16 @@ function chkConfirmaConclusao(t){
   const pend=levPendentes();
   if(!pend.length)return true;
   const nomes=pend.slice(0,4).map(c=>'"'+String(c.r).split("(")[0].split("—")[0].trim()+'"').join(", ")+(pend.length>4?" e mais "+(pend.length-4):"");
-  toast("📝 Para concluir é obrigatório completar a ficha de levantamento — faltam "+pend.length+" campo(s): "+nomes+". A ficha mostra todos com ● amarelo no topo. O que não se aplica: preencha 0 ou \"N/A\". Travado por algo do cliente (ex.: e-CAC não liberado)? Reagende com 💾 Salvar + data futura — o sistema pede a justificativa.","erro");
-  return false;
+  // válvula (sugestão da equipe, 02/12/2026): dá p/ concluir com a ficha
+  // incompleta quando a pendência é do cliente (ex.: e-CAC não liberado) —
+  // mas só com justificativa, que vai para o histórico da tarefa
+  const jst=prompt("📝 Faltam "+pend.length+" campo(s) da ficha de levantamento: "+nomes+". (A ficha mostra todos com ● amarelo no topo; o que não se aplica: preencha 0 ou \"N/A\".)\n\nA pendência é do CLIENTE (ex.: e-CAC não liberado) e precisa concluir assim mesmo? Escreva a justificativa abaixo — ela fica registrada no histórico da tarefa.\n\nPara voltar e completar a ficha, cancele.");
+  if(jst===null)return false;
+  if(!jst.trim()){toast("Sem justificativa não dá para concluir com a ficha incompleta — complete a ficha ou escreva o motivo (ex.: aguardando liberação do e-CAC, cliente já cobrado).","erro");return false;}
+  DB.nota({id_tarefa:t.id_tarefa,id_cliente:t.id_cliente,tipo:"ASSESSOR",
+    texto:"⚠ Concluída com o levantamento INCOMPLETO ("+pend.length+" campo(s) pendentes) — justificativa: "+jst.trim()}).catch(()=>{});
+  toast("Concluindo com a ficha incompleta — justificativa registrada no histórico.","ok");
+  return true;
 }
 // ⏰ vigia (23/11, adaptado em 24/11/2026): card aberto 10 min sem preencher
 // a ficha de levantamento → alerta (repete a cada 10 min de inatividade)
