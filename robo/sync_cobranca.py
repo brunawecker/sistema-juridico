@@ -654,14 +654,15 @@ def escalar_correcoes_vencidas():
                 """select e.nome_sistema from juridico.equipe e
                     where e.nome_sistema = any(%s)
                       and upper(coalesce(e.status,'')) = 'ATIVO'
-                      and (e.ausente_ate is null or e.ausente_ate < %s)
+                      and (e.ausente_ate is null or e.ausente_ate < %s
+                           or (e.ausente_de is not null and e.ausente_de > %s))
                     order by (select count(*) from juridico.operacional c
                               where c.correcao_head = e.nome_sistema),
                              (select count(*) from juridico.operacional a
                               where a.assessor = e.nome_sistema
                                 and a.status_tarefa not ilike '%%EM DIA%%')
                     limit 1""",
-                (CORRETORES, hoje))
+                (CORRETORES, hoje, hoje))
             row = cur.fetchone()
             if not row:
                 continue
