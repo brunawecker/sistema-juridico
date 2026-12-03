@@ -3258,7 +3258,7 @@ async function painelParaCorrigir(alvoId){
           <span style="font-size:11px;color:${cor};font-weight:600;margin-left:6px">${txt}</span></div>
         <span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
           ${t.correcao_link?(urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" style="font-size:11px;color:var(--dani)">&#128193; Pasta</a>`:`<span style="font-size:11px;color:var(--gray)" title="${esc(t.correcao_link)}">&#128206; ${/anex/i.test(t.correcao_link)?"anexado na tarefa":"sem link válido"}</span>`):""}
-          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA (versão comercial); se ainda não foi gerado, baixa o levantamento preenchido pelo assessor">&#10024; Parecer (Word)</button>`:""}
+          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA (versão comercial); se ainda não foi gerado, baixa o levantamento preenchido pelo assessor">&#10024; Parecer (Word)</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu na ficha, campo a campo">&#128203; Dados</button>`:""}
           <button class="btn btp btsm" onclick="devolverCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#8617; Devolver ao assessor</button>
           ${E.perfil.head_sim?`<button class="btn bts btsm" onclick="repassarCorrecao('${esc(t.id_tarefa)}')" title="manda a correção para outra pessoa — o link e a justificativa ficam">&#128101; Repassar</button>`:""}
           ${(E.perfil.head_sim&&d<0)?`<button class="btn bts btsm" onclick="puxarCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#9995; ${String(t.correcao_head||"").toLowerCase()===meu?"Renovar prazo (1d útil)":"Puxar para mim"}</button>`:""}</span></div>
@@ -3852,6 +3852,16 @@ const LEV_PRODUTOS=[
   {k:"cred",n:"Recuperação de créditos",d:"êxito sobre créditos apurados",fixo:false},
   {k:"presc",n:"Acompanhamento de prescrição",d:"entrada + mensal + êxito sobre o extinto",fixo:true},
   {k:"soex",n:"Só êxito",d:"sem honorário fixo — não combina com os fixos",fixo:false,exclusivo:true}];
+// variante da ficha pela SITUAÇÃO DO CLIENTE (Bruna, 03/12/2026): cliente
+// OFICIAL = completa (COM: prescrição intercorrente + auditoria do débito);
+// PROSPECÇÃO ou franqueado = reduzida (SEM). Antes seguia só o tipo da tarefa.
+function levVarianteDe(t,c){
+  if(!t||!CHECKLIST_OPS[t.operacao])return null;
+  if(/franqueado/i.test(t.operacao||""))return "SEM";
+  const cli=c||(E._cliCard&&E._cliCard.id_cliente===t.id_cliente?E._cliCard:null)||(E._cli||{})[t.id_cliente]||null;
+  if(cli&&String(cli.situacao||"").toUpperCase()==="PROSPECCAO")return "SEM";
+  return "COM";}
+const levVarianteRot=v=>v==="COM"?"cliente oficial — versão completa":"prospecção — versão reduzida";
 // campos da ficha, seção a seção (espelha o checklist/modelo oficial; v = COM/SEM)
 function levFichaDef(v){
   return[
@@ -3925,10 +3935,10 @@ function levPendentes(){
     return c.tipo==="seg"?!E._lev.x[c.id]:(c.tipo==="txt"||c.tipo==="date")?!(E._lev.x[c.id]||"").trim():E._lev.v[c.id]==null;});}
 function levFaltas(){return E._lev?levPendentes().length:999;}
 function levBoxHTML(t){
-  const v=CHECKLIST_OPS[t.operacao];
+  const v=levVarianteDe(t)||CHECKLIST_OPS[t.operacao];
   return `<div class="bloco"><div class="bloco-t">&#128221; Levantamento &amp; precificação <span id="lev-cont" style="color:var(--gray);font-weight:normal"></span></div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:11.5px">
-      <span>&#128229; <b>Modelo do relatório</b> (${v==="COM"?"cliente com contrato ativo":"prospecção/sem contrato"}):</span>
+    <div id="lev-modelo" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:11.5px">
+      <span>&#128229; <b>Modelo do relatório</b> (${levVarianteRot(v)}):</span>
       <button class="btn bts btsm" onclick="baixarModelo('${v}','docx')">&#128196; Word em branco</button>
       <button class="btn bts btsm" onclick="baixarModelo('${v}','pdf')">PDF</button></div>
     <div id="lev-resumo" style="background:var(--gray-lt);border-radius:9px;padding:9px 12px;font-size:12px">carregando levantamento…</div>
@@ -3943,7 +3953,13 @@ async function levCarregar(t){
   catch(e){const b=ge("lev-resumo");if(b)b.innerHTML="Não consegui carregar o levantamento: "+esc(e.message);return;}
   const d=(reg&&reg.dados)||{};
   const legN=(legado||[]).filter(r=>r.chave!=="_obs").length;
-  E._lev={tarefa:t.id_tarefa,variante:CHECKLIST_OPS[t.operacao],
+  // situação do cliente decide a versão da ficha (oficial × prospecção)
+  let cliV=null;try{const cs=await DB.clientes("");cliV=(cs||[]).find(x=>x.id_cliente===t.id_cliente)||null;}catch(e){}
+  const variante=levVarianteDe(t,cliV)||CHECKLIST_OPS[t.operacao];
+  const mb=ge("lev-modelo");if(mb){mb.innerHTML=`<span>&#128229; <b>Modelo do relatório</b> (${levVarianteRot(variante)}):</span>
+      <button class="btn bts btsm" onclick="baixarModelo('${variante}','docx')">&#128196; Word em branco</button>
+      <button class="btn bts btsm" onclick="baixarModelo('${variante}','pdf')">PDF</button>`;}
+  E._lev={tarefa:t.id_tarefa,variante,docsEm:d.docs_em||null,
     v:d.v||{},x:d.x||{},l:Object.assign({parc_rfb:[],neg_pgfn:[]},d.l||{}),sel:d.sel||[],
     doc:d.doc||null,vc:d.vc||null,aj:d.aj||{},
     legadoOk:legN>=chkItens(t.operacao).length&&legN>0,
@@ -3968,7 +3984,8 @@ function levSalvaAgenda(){
 async function levSalvaFlush(){
   if(!E._lev||!E._lev.dirty)return;
   const L=E._lev;
-  try{await DB.levantamentoSalvar(L.tarefa,{v:L.v,x:L.x,l:L.l,sel:L.sel,doc:L.doc||null,vc:L.vc||null,aj:L.aj||{}});}
+  try{await DB.levantamentoSalvar(L.tarefa,{v:L.v,x:L.x,l:L.l,sel:L.sel,doc:L.doc||null,vc:L.vc||null,aj:L.aj||{},
+    variante:L.variante||null,docs_em:L.docsEm||null});}
   catch(e){const st=ge("lev-status");if(st)st.textContent="⚠ erro ao salvar";toast("Erro ao salvar o levantamento: "+e.message,"erro");return;}
   L.dirty=false;L.salvoEm=new Date().toISOString();L.autor=E.perfil.nome_sistema;
   const st=ge("lev-status");if(st)st.textContent="salvo ✓ "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
@@ -4300,13 +4317,23 @@ async function levVerDados(id){
   let reg;try{reg=await DB.levantamentoDe(id);}catch(e){return toast("Erro: "+e.message,"erro");}
   const d=(reg&&reg.dados)||null;
   if(!d||(!d.v&&!d.x)){return toast("Esta tarefa não tem ficha preenchida salva.","erro");}
+  const h=levDadosHTML(d,false);
+  const quem=reg&&reg.autor?` · preenchida por <b>${esc(reg.autor)}</b>`:"";
+  const quando=reg&&reg.atualizado?` · última gravação ${new Date(reg.atualizado).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}`:"";
+  modal2("&#128203; Dados preenchidos no levantamento",
+    `Somente leitura — espelho do que foi gravado na ficha${quem}${quando}`,
+    h||`<div style="font-size:12px;color:var(--gray)">Nenhum campo preenchido.</div>`);}
+// a ficha gravada vira HTML campo a campo (tela e Word — paraWord troca as
+// cores do site por cores fixas, que o Word entende)
+function levDadosHTML(d,paraWord){
   const guarda=E._lev;
   E._lev={v:d.v||{},x:d.x||{},l:d.l||{},sel:d.sel||[],aj:d.aj||{},variante:d.variante||""};
-  const F=ORC.fmt,v=E._lev.v,x=E._lev.x,l=E._lev.l;
-  const linha=(r,val)=>`<tr><td style="color:var(--gray);padding:3px 10px 3px 0;border-bottom:1px dashed var(--border);font-size:12.5px">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed var(--border);font-family:'DM Mono',monospace;font-size:12.5px">${val}</td></tr>`;
+  const F=ORC.fmt,v=E._lev.v,x=E._lev.x,l=E._lev.l,variante=d.variante||(guarda&&guarda.variante)||"COM";
+  const cG=paraWord?"#607D8B":"var(--gray)",cB=paraWord?"#CBE0EA":"var(--border)",cN=paraWord?"#447F98":"var(--navy)";
+  const linha=(r,val)=>`<tr><td style="color:${cG};padding:3px 10px 3px 0;border-bottom:1px dashed ${cB};font-size:12.5px">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed ${cB};font-family:'DM Mono',Consolas,monospace;font-size:12.5px">${val}</td></tr>`;
   let h="";
   try{
-    levFichaDef(v).forEach(sec=>{
+    levFichaDef(variante).forEach(sec=>{
       let rs="";
       (sec.itens||[]).forEach(it=>{
         if(it.so&&!it.so())return;
@@ -4319,23 +4346,87 @@ async function levVerDados(id){
         else if(it.tipo==="fut"){const rows=(l.fut_sim||[]).filter(r2=>r2.v!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
         if(val!=null&&val!=="")rs+=linha(esc(it.r||it.id),val);});
-      if(rs)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy);margin:12px 0 4px">${esc(sec.t)}</div><table style="width:100%;border-collapse:collapse">${rs}</table>`;});
-  }catch(e){h=`<div style="font-size:12px;color:var(--red)">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
+      if(rs)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">${esc(sec.t)}</div><table style="width:100%;border-collapse:collapse">${rs}</table>`;});
+    // precificação marcada (produtos + condições) também é dado preenchido
+    if((d.sel||[]).length){const o=ORC.orcar(d.sel,v);
+      h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Precificação</div><table style="width:100%;border-collapse:collapse">${linha("Produtos marcados",esc(d.sel.map(k=>(LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k).join(", ")))}${o&&o.totalFixo>0?linha("Investimento fixo à vista",F(o.totalFixo)):""}</table>`;}
+  }catch(e){h=`<div style="font-size:12px;color:${paraWord?"#C0392B":"var(--red)"}">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
   E._lev=guarda;
-  const quem=reg&&reg.autor?` · preenchida por <b>${esc(reg.autor)}</b>`:"";
-  const quando=reg&&reg.atualizado?` · última gravação ${new Date(reg.atualizado).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}`:"";
-  modal2("&#128203; Dados preenchidos no levantamento",
-    `Somente leitura — espelho do que foi gravado na ficha${quem}${quando}`,
-    h||`<div style="font-size:12px;color:var(--gray)">Nenhum campo preenchido.</div>`);}
-function levDownloadDoc(miolo,nomeBase){
-  // texto JUSTIFICADO no Word (sugestão da equipe, 03/12/2026) — vale para o
-  // parecer e para a versão comercial; cabeçalhos e colunas com alinhamento
-  // próprio (inline) continuam como estão
-  const html=`<html><head><meta charset="utf-8"><title>${esc(nomeBase)}</title><style>body,p,li,div{text-align:justify}</style></head><body style="font-family:Calibri,Arial,sans-serif;font-size:12pt;text-align:justify">${miolo}</body></html>`;
-  const blob=new Blob(["﻿"+html],{type:"application/msword"});
+  return h;}
+// texto JUSTIFICADO no Word (sugestão da equipe, 03/12/2026) — vale para o
+// parecer e para a versão comercial; cabeçalhos e colunas com alinhamento
+// próprio (inline) continuam como estão
+function levDocHtml(miolo,nomeBase){
+  return `<html><head><meta charset="utf-8"><title>${esc(nomeBase)}</title><style>body,p,li,div{text-align:justify}</style></head><body style="font-family:Calibri,Arial,sans-serif;font-size:12pt;text-align:justify">${miolo}</body></html>`;}
+function levDocBlob(miolo,nomeBase){return new Blob(["﻿"+levDocHtml(miolo,nomeBase)],{type:"application/msword"});}
+function baixarBlob(blob,nomeArquivo){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);
-  a.download=nomeBase.replace(/[\\/:*?"<>|]/g,"")+".doc";
+  a.download=nomeArquivo.replace(/[\\/:*?"<>|]/g,"");
   document.body.appendChild(a);a.click();a.remove();}
+function levDownloadDoc(miolo,nomeBase){baixarBlob(levDocBlob(miolo,nomeBase),nomeBase+".doc");}
+// ===== 📎 DOIS DOCUMENTOS PARA A HEAD (Bruna, 03/12/2026) =====
+// Ao enviar o parecer para correção (e ao concluir, se ainda não emitidos):
+//  1) Word "Relatório do levantamento" — TODOS os campos preenchidos, campo a
+//     campo, mais o parecer montado;
+//  2) PDF da versão comercial — se a IA ainda não gerou, gera na hora (opção A).
+// Os dois ficam ANEXADOS na tarefa (cartão da head, lista Para corrigir e ficha
+// do cliente) e também descem para o computador do assessor.
+function carregarHtml2pdf(){
+  if(window.html2pdf)return Promise.resolve();
+  if(E._h2pProm)return E._h2pProm;
+  E._h2pProm=new Promise((ok,falha)=>{const s=document.createElement("script");
+    s.src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
+    s.onload=()=>ok();s.onerror=()=>{E._h2pProm=null;falha(new Error("não consegui carregar o gerador de PDF (sem internet?)"));};
+    document.head.appendChild(s);});
+  return E._h2pProm;}
+async function levHtmlParaPdf(html,nomeArquivo){
+  await carregarHtml2pdf();
+  // modo "string": a biblioteca cria o próprio palco — elemento escondido
+  // fora da tela sai em branco (testado em 03/12/2026)
+  const pagina=`<div style="width:794px;background:#fff;color:#1A2E38;font-family:Calibri,Arial,sans-serif;font-size:12pt;padding:4px">${html}</div>`;
+  return await window.html2pdf().set({margin:[10,10,12,10],filename:nomeArquivo,
+      image:{type:"jpeg",quality:0.9},html2canvas:{scale:1.5,useCORS:true,backgroundColor:"#ffffff"},
+      jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(pagina,"string").outputPdf("blob");}
+async function levEmitirDocs(t,momento){
+  const L=E._lev;if(!L||L.tarefa!==t.id_tarefa||!CHECKLIST_OPS[t.operacao])return null;
+  const cli=levCliente(),stamp=new Date().toLocaleDateString("pt-BR").replace(/\//g,"-");
+  const nomeCli=(cli.nome||t.cliente||"cliente").slice(0,60);
+  // 1) versão comercial: falta? a IA gera agora (opção A — o assessor espera)
+  let avisoVc="";
+  if(!(L.vc&&L.vc.html)){
+    if(!L.sel.length)avisoVc="sem precificação marcada — a versão comercial não foi gerada";
+    else{toast("A versão comercial ainda não existe — a IA vai gerar agora. Pode levar alguns minutos; aguarde nesta tela.","ok");
+      try{await levVcGerar();}catch(e){}
+      if(!(L.vc&&L.vc.html))avisoVc="a IA não conseguiu gerar a versão comercial agora";}}
+  // 2) Word com TODOS os dados preenchidos + parecer
+  L.v.rfb_total=levTotalRFB();
+  const dados={v:L.v,x:L.x,l:L.l,sel:L.sel,aj:L.aj,variante:L.variante};
+  const cab=`<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="background:#2C6E8A;color:#FFFFFF;padding:12px 16px">
+      <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA · RELATÓRIO DO LEVANTAMENTO</div>
+      <div style="font-size:14pt;font-weight:700;margin:3px 0 2px">${esc(nomeCli)}</div>
+      <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj||"")} · ${esc(t.operacao||"")} · ${levVarianteRot(L.variante)} · preenchido por ${esc(E.perfil.nome_sistema)} · emitido em ${new Date().toLocaleDateString("pt-BR")}</div></td></tr></table>
+      <p style="font-size:10.5pt;color:#607D8B">Parte 1 — todos os campos preenchidos na ficha, campo a campo. Parte 2 — o parecer montado a partir deles.</p>`;
+  const miolo=cab+levDadosHTML(dados,true)+`<br clear="all" style="page-break-before:always">`+levParecerHTML(true);
+  const nomeWord=`Levantamento completo - ${nomeCli} - ${stamp}.doc`;
+  const wordBlob=levDocBlob(miolo,nomeWord.replace(/\.doc$/,""));
+  // 3) PDF da versão comercial
+  let pdfBlob=null;const nomePdf=`Proposta Comercial - ${nomeCli} - ${stamp}.pdf`;
+  if(L.vc&&L.vc.html){try{pdfBlob=await levHtmlParaPdf(L.vc.html,nomePdf);}catch(e){avisoVc="PDF não gerado: "+e.message;}}
+  // 4) anexa na tarefa (head vê no cartão e na lista) + baixa no computador
+  const falhas=[];
+  const anexa=async(blob,nome,tipo)=>{if(!t.id_cliente)return;
+    try{await DB.docEnviar(new File([blob],nome,{type:tipo}),t.id_cliente,t.id_tarefa);}catch(e){falhas.push(nome+" ("+e.message+")");}};
+  await anexa(wordBlob,nomeWord,"application/msword");
+  if(pdfBlob)await anexa(pdfBlob,nomePdf,"application/pdf");
+  baixarBlob(wordBlob,nomeWord);if(pdfBlob)baixarBlob(pdfBlob,nomePdf);
+  L.docsEm=new Date().toISOString();L.dirty=true;try{await levSalvaFlush();}catch(e){}
+  const txt=`📎 Documentos gerados ao ${momento}: Relatório do levantamento (Word)${pdfBlob?" e Versão comercial (PDF)":""}`
+    +(avisoVc?` — ⚠ ${avisoVc}`:"")+(falhas.length?` — ⚠ não anexou: ${falhas.join("; ")}`:" — anexados na tarefa.");
+  try{await DB.nota({id_tarefa:t.id_tarefa,id_cliente:t.id_cliente,tipo:"HISTORICO",texto:txt});}catch(e){}
+  if(avisoVc||falhas.length)toast(txt.replace(/^📎 /,""),"erro");
+  else toast("✓ Relatório (Word) e versão comercial (PDF) anexados na tarefa e baixados.","ok");
+  try{carregarDocs(t);}catch(e){}
+  return {word:true,pdf:!!pdfBlob};}
 // 📸 guarda a versão em Word no banco (dados crus p/ heads e correção),
 // mesmo que o assessor nunca clique em baixar — roda ao baixar e ao concluir
 async function levDocSnapshot(){
@@ -5208,7 +5299,10 @@ async function concluirTarefa(){
   // 📋 checklist do levantamento: OBRIGATÓRIO completo para concluir
   if(!chkConfirmaConclusao(t))return;
   // 📸 guarda o parecer em Word no banco antes de concluir (dados crus p/ heads)
-  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa)try{await levDocSnapshot();}catch(e){}
+  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
+    try{await levDocSnapshot();}catch(e){}
+    // 📎 concluiu sem passar pela correção? emite os dois documentos aqui
+    if(!E._lev.docsEm)try{await levEmitirDocs(t,"concluir");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
   // laudo: concluir exige confirmar/atualizar a FASE (Bruna, 17/09/2026)
   if(t._laudo&&!E._laudoGateOk){E._laudoDepois="concluir";abrirGateLaudo();return;}
   if(!t._laudo&&etapasDe(t.operacao).length&&!E._etapaGateOk){E._etapaDepois="concluir";abrirGateEtapa();return;}
@@ -5752,7 +5846,10 @@ async function enviarCorrecao(){
   // prazo fixo: 1 dia útil para a head devolver (sem escolha do assessor)
   const ret=somaDiasUteis(new Date(),1).toISOString().slice(0,10);
   // 📸 congela o parecer preenchido no banco — quem corrige baixa direto da lista
-  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa)try{await levDocSnapshot();}catch(e){}
+  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
+    try{await levDocSnapshot();}catch(e){}
+    // 📎 Word completo + PDF comercial anexados para a head (Bruna, 03/12/2026)
+    try{await levEmitirDocs(t,"enviar para correção");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
   try{await DB.correcaoEnviar(t,{head,link,justificativa:"",retorno:ret});}
   catch(e){toast("Erro: "+e.message,"erro");return;}
   // link de pasta válido alimenta a ficha do cliente (se ainda vazia) —
@@ -7084,7 +7181,7 @@ function desenhaCorrCentral(ts){
       return `<div class="linha-item"><span style="font-size:12.5px;cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')">
         ${chegouHj(t)?'<span class="tag tek">chegou hoje</span> ':""}<b>${esc(t.cliente)}</b> · ${esc(t.operacao||"")} · &#128100; ${esc(t.assessor||"")} ${pr}</span>
         <span style="white-space:nowrap">${t.correcao_link&&urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" onclick="salvarPastaSeVazia('${esc(t.id_cliente||"")}','${esc(urlPasta(t.correcao_link))}')" class="btn bts btsm" style="text-decoration:none">&#128193; Pasta</a> `:t.correcao_link?'<span style="font-size:10.5px;color:var(--gray)">&#128206; anexo no card</span> ':""}
-        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA; se ainda não foi gerado, baixa o levantamento preenchido">&#10024; Word</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
+        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA; se ainda não foi gerado, baixa o levantamento preenchido">&#10024; Word</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu, campo a campo">&#128203; Dados</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
     <div style="font-size:10.5px;color:var(--gray);margin-top:4px">${E.perfil.head_sim?`Passou do prazo de retorno, a correção sai daqui (${vencidas.length} já saíram hoje por prazo${vencidas.length?" — estão no painel Para Corrigir do Minhas Tarefas":""}).${minhas.some(travada)?" As antigas travadas com você continuam aqui até serem devolvidas.":""}`:`Correção vencida continua à vista e conta como <b style="color:var(--red)">atraso de quem corrige</b> — devolva o quanto antes.`}</div></div>`;
 }
 // 🔁 Central da head (Bruna, 19/09/2026): pedidos de redirecionamento para
