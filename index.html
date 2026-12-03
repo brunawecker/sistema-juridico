@@ -5213,7 +5213,7 @@ async function concluirTarefa(){
   if(t._laudo&&!E._laudoGateOk){E._laudoDepois="concluir";abrirGateLaudo();return;}
   if(!t._laudo&&etapasDe(t.operacao).length&&!E._etapaGateOk){E._etapaDepois="concluir";abrirGateEtapa();return;}
   // Simples Nacional: cada tarefa de cliente informa se envolve enquadramento
-  if(t.id_cliente&&!t.simples_respondido&&!E._snGateOk&&!(E._cliCard&&E._cliCard.simples_na)){E._snDepois="concluir";abrirGateSimples();return;}
+  if(SN_GATE_ATIVO&&t.id_cliente&&!t.simples_respondido&&!E._snGateOk&&!(E._cliCard&&E._cliCard.simples_na)){E._snDepois="concluir";abrirGateSimples();return;}
   let prox;if(dm)prox=dm;else{const d=new Date();d.setDate(d.getDate()+(/SEMANAL/.test(check)?7:/MENSAL/.test(check)?30:1));
     while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1);   // fim de semana não conta: rola p/ segunda
     prox=d.toISOString().slice(0,10);}
@@ -5318,6 +5318,11 @@ async function gateEtapaOk(){
   E._etapaGateOk=true;fecharModal2();
   (E._etapaDepois==="encerrar"?abrirEncerrar:concluirTarefa)();
 }
+// Portão do Simples DESLIGADO (Bruna, 03/12/2026): a data do Simples já
+// passou — concluir/encerrar não pergunta mais. O que já foi respondido fica
+// guardado (simples_respondido, simples_prazo_dt, prazo_simples do cliente) e
+// a etiqueta "SIMPLES NACIONAL 2027" continua. Voltar a perguntar = true.
+const SN_GATE_ATIVO=false;
 function abrirGateSimples(){
   const t=E.atual;
   const atual=t.simples_prazo_dt||(E._cliCard&&E._cliCard.prazo_simples)||"";
@@ -5780,7 +5785,7 @@ function abrirEncerrar(){const t=E.atual;
   if(t._laudo&&!E._laudoGateOk){E._laudoDepois="encerrar";abrirGateLaudo();return;}
   if(!t._laudo&&etapasDe(t.operacao).length&&!E._etapaGateOk){E._etapaDepois="encerrar";abrirGateEtapa();return;}
   // Simples Nacional: também pergunta ao encerrar
-  if(t.id_cliente&&!t.simples_respondido&&!E._snGateOk&&!(E._cliCard&&E._cliCard.simples_na)){E._snDepois="encerrar";abrirGateSimples();return;}
+  if(SN_GATE_ATIVO&&t.id_cliente&&!t.simples_respondido&&!E._snGateOk&&!(E._cliCard&&E._cliCard.simples_na)){E._snDepois="encerrar";abrirGateSimples();return;}
   modal2("&#128193; Encerrar: "+esc(t.cliente),"Esta ação move para Casos Encerrados",`
     <div class="bloco-t">Motivo *</div>
     <select class="fsel" id="en-mot" style="width:100%">${["CONCLUÍDO","RENÚNCIA","PREJUDICADO","CANCELADO","MONITORAMENTO"].map(m=>`<option>${m}</option>`).join("")}</select>
@@ -10572,7 +10577,7 @@ async function telaFixas(){
       <div><div style="font-weight:700;color:var(--navy)">${esc(f.titulo)}</div>
         <div style="font-size:11px;color:var(--gray);margin-top:3px">${rot[f.frequencia]||esc(f.frequencia)} · &#128100; ${esc(f.assessor)}${f.head_clientes?" · Head: "+esc(f.head_clientes):""} · &#9201; ${esc(f.tempo_min||"?")}min · ${ativo?'<b style="color:var(--green)">✓ Ativa</b>':"○ Desativada"}${f.ultima_execucao?" · última: "+esc(f.ultima_execucao):""}</div></div>
       <span style="display:flex;gap:6px">
-      ${podeTodas?`<button class="btn bts btsm" onclick='editarFixa(${JSON.stringify(f.id_fixa)})'>&#9999;&#65039; Editar</button>`:""}
+      ${(podeTodas||f.assessor===E.perfil.nome_sistema)?`<button class="btn bts btsm" onclick='editarFixa(${JSON.stringify(f.id_fixa)})'>&#9999;&#65039; Editar</button>`:""}
       ${(podeTodas||f.assessor===E.perfil.nome_sistema)?`<button class="btn ${ativo?"bts":"btp"} btsm" onclick='alternaFixa(${JSON.stringify(f.id_fixa)},${!ativo})'>${ativo?"Desativar":"Reativar"}</button>`:""}
       ${podeTodas?`<button class="btn btsm" style="border:1px solid var(--red);color:var(--red);background:white" onclick='apagarFixa(${JSON.stringify(f.id_fixa)},${JSON.stringify(f.titulo)})'>&#128465;</button>`:""}</span></div>`;}).join("")
     ||`<div class="vazio">Nenhuma tarefa fixa.</div>`);
@@ -10620,7 +10625,10 @@ async function editarFixa(id){
     ["SEMANAL_QUA","Toda quarta"],["SEMANAL_QUI","Toda quinta"],["SEMANAL_SEX","Toda sexta"],
     ["MENSAL_1DIA_UTIL","1º dia útil do mês"],["JANELA_FIM_MES","Janela fim de mês (~18 a 27, um por dia)"]];
   const asses=[...new Set([...OPERACIONAIS,f.assessor].filter(Boolean))];
-  ge("m2-corpo").innerHTML=`${histBox}
+  // dono da fixa (ex.: Nicholas, 03/12/2026) edita descrição, frequência e
+  // tempo da própria atividade; assessor e head só a head troca
+  const soDono=!(E.perfil.head_sim||E.perfil.admin_sim);
+  ge("m2-corpo").innerHTML=`${histBox}${soDono?`<div style="font-size:11px;color:var(--gray);margin-bottom:6px">Você pode ajustar a descrição, a frequência e o tempo desta atividade. Trocar o responsável ou a head é com as heads.</div>`:""}
     <label style="font-size:11px">Descrição</label>
     <input class="fi" id="fe-tit" value="${esc(f.titulo)}">
     <div style="font-size:10px;color:var(--gray);margin:-4px 0 6px">&#9888; mudar a descrição desliga o histórico de tempos acima (os cards antigos ficam com o nome antigo)</div>
@@ -10628,9 +10636,9 @@ async function editarFixa(id){
       <div><label style="font-size:11px">Frequência</label>
         <select class="fsel" id="fe-freq" style="width:100%;margin-bottom:6px">${freqs.map(([v,r])=>`<option value="${v}" ${f.frequencia===v?"selected":""}>${r}</option>`).join("")}</select></div>
       <div><label style="font-size:11px">Assessor</label>
-        <select class="fsel" id="fe-ass" style="width:100%;margin-bottom:6px">${asses.map(a=>`<option ${f.assessor===a?"selected":""}>${esc(a)}</option>`).join("")}</select></div>
+        <select class="fsel" id="fe-ass" style="width:100%;margin-bottom:6px" ${soDono?"disabled":""}>${asses.map(a=>`<option ${f.assessor===a?"selected":""}>${esc(a)}</option>`).join("")}</select></div>
       <div><label style="font-size:11px">Head (clientes)</label>
-        <select class="fsel" id="fe-head" style="width:100%;margin-bottom:6px"><option value="">—</option>${["Danielly","Bruna","Eduarda"].map(n=>`<option ${f.head_clientes===n?"selected":""}>${n}</option>`).join("")}</select></div>
+        <select class="fsel" id="fe-head" style="width:100%;margin-bottom:6px" ${soDono?"disabled":""}><option value="">—</option>${["Danielly","Bruna","Eduarda"].map(n=>`<option ${f.head_clientes===n?"selected":""}>${n}</option>`).join("")}</select></div>
       <div><label style="font-size:11px">&#9201; Tempo da atividade (min/dia)</label>
         <input class="fsel" id="fe-tempo" type="number" min="5" max="480" value="${cfg}" style="width:100%;margin-bottom:6px"></div></div>
     <button class="btn btp btw" onclick='salvarFixaEdit(${JSON.stringify(id)})'>&#10003; Salvar alterações</button>`;
