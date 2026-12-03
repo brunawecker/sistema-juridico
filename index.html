@@ -11609,6 +11609,7 @@ async function hsRoboCentral(){
   const criados=sem.filter(x=>x.acao==="CRIADO");
   const exist=sem.filter(x=>x.acao==="JA_EXISTE");
   const erros=sem.filter(x=>x.acao==="ERRO");
+  const biN=sem.filter(x=>x.acao==="BI_NOVO");
   const dtRod=rodada?new Date(rodada.criado_em):null;
   const rodHoje=dtRod&&dtRod.toISOString().slice(0,10)===hojeISO();
   const fmtDH=d=>`${brData(d.toISOString().slice(0,10))} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
@@ -11626,9 +11627,14 @@ async function hsRoboCentral(){
       <span style="font-size:12px">
         ${dtRod?`<span class="tag ${rodHoje?"tek":"ta"}" title="última entrega registrada pelo robô">${rodHoje?"rodou hoje &#10003;":"última rodada "+fmtDH(dtRod)}</span>`:`<span class="tag ta">ainda sem rodada registrada</span>`}
         <span class="tag tda">${criados.length} criado(s) em 7d</span>
+        ${biN.length?`<span class="tag" style="background:#DCEEFB;color:#1F4E79">&#127381; ${biN.length} novo(s) via B.I.</span>`:""}
         ${erros.length?`<span class="tag ti">${erros.length} erro(s)</span>`:""}
         <span style="color:var(--gray);font-size:10px">(toque para abrir)</span></span></summary>
       <div style="margin-top:6px">
+        ${biN.length?`<div style="font-size:12px;font-weight:700;color:#1F4E79;margin:4px 0">&#127381; Clientes novos identificados pelo B.I. (${biN.length}) — criar o cadastro e conferir a head</div>
+          <div style="font-size:11px;color:var(--gray);margin-bottom:4px">Com o conector do HubSpot parado, os contratos novos saem do <b>B.I.</b> (1ª parcela de PE paga, sem cadastro no sistema). Cadastrou o cliente, a linha some sozinha na próxima importação.</div>`
+          +biN.map(x=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(x.nome||"")}</b>
+            <span style="color:var(--gray);font-size:11px">${brData(String(x.criado_em).slice(0,10))} · ${esc(x.detalhe||"")}</span></span></div>`).join(""):""}
         ${criados.length?`<div style="font-size:12px;font-weight:700;color:#1E8449;margin:4px 0">&#9989; Clientes criados pelo robô (7 dias) — confira head, assessor e dados</div>`+criados.map(linha).join("")
           :`<div style="font-size:12px;color:var(--gray)">Nenhum cliente criado pelo robô nos últimos 7 dias.</div>`}
         ${exist.length?`<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--gray)">&#128257; Reconhecidas como já cadastradas (${exist.length}) — prova de que o anti-duplicado funciona</summary>
