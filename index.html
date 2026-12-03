@@ -1317,6 +1317,7 @@ const S = {
       gerado_por:p.gerado_por,gerado_em:new Date().toISOString()}).eq("id",ex[0].id));return{id:ex[0].id};}
     const r=await supa.from("feedback_pautas").insert(p).select();okS(r);return (r.data||[])[0];},
   async hubspotLog(){return okS(await supa.from("hubspot_log").select("*").order("id",{ascending:false}).limit(300))||[];},
+  async biImportar(o){return okS(await supa.rpc("bi_importar",{p_arquivo:o.arquivo,p_carimbo:o.carimbo,p_linhas:o.linhas}));},
   async hubspotRodizio(){return okS(await supa.from("hubspot_rodizio").select("*"))||[];},
   async etapasCfg(){return okS(await supa.from("config_etapas").select("*").order("operacao").order("ordem"))||[];},
   async etapaCfgAdd(r){okS(await supa.from("config_etapas").insert(r));return{ok:true};},
@@ -11631,6 +11632,8 @@ async function hsRoboCentral(){
         ${erros.length?`<span class="tag ti">${erros.length} erro(s)</span>`:""}
         <span style="color:var(--gray);font-size:10px">(toque para abrir)</span></span></summary>
       <div style="margin-top:6px">
+        <div style="margin:2px 0 6px"><button class="btn bts btsm" onclick="biImportarModal()">&#128229; Importar B.I. (Excel)</button>
+          <span style="font-size:10.5px;color:var(--gray)">enquanto o conector do HubSpot está parado, os clientes novos saem do B.I.</span></div>
         ${biN.length?`<div style="font-size:12px;font-weight:700;color:#1F4E79;margin:4px 0">&#127381; Clientes novos identificados pelo B.I. (${biN.length}) — criar o cadastro e conferir a head</div>
           <div style="font-size:11px;color:var(--gray);margin-bottom:4px">Com o conector do HubSpot parado, os contratos novos saem do <b>B.I.</b> (1ª parcela de PE paga, sem cadastro no sistema). Cadastrou o cliente, a linha some sozinha na próxima importação.</div>`
           +biN.map(x=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(x.nome||"")}</b>
@@ -11644,6 +11647,50 @@ async function hsRoboCentral(){
           <span title="Felipe Matte → Bruna e Kátia Sileni → Danielly entram nessa conta">(exceções contam)</span></div>
       </div></details></div>`;
 }
+// 📥 Importar B.I. pelo site (Bruna, 03/12/2026): a head escolhe o Excel do
+// B.I. (aba Export) e o navegador lê (SheetJS sob demanda) e entrega ao banco
+// via bi_importar (sql/188) — mesmo fluxo do scripts/importar_bi.py: grava as
+// baixas, atualiza PE/PI no cadastro e anuncia clientes novos no quadro.
+function biImportarModal(){
+  modal2("&#128229; Importar B.I.","Excel exportado do B.I./Projuris (aba Export)",`
+    <div style="font-size:12px;color:var(--gray);margin-bottom:8px">O sistema grava as baixas (reimportar não duplica), atualiza PE/PI no cadastro e anuncia os clientes novos neste quadro.</div>
+    <input type="file" id="bi-file" accept=".xlsx" class="fi">
+    <div class="bloco-t" style="margin-top:8px">Carimbo "Última Atualização" do B.I. (opcional)</div>
+    <input class="fi" id="bi-carimbo" placeholder="como aparece lá, ex.: 02/12/2026 19:15:40">
+    <button class="btn btp btw" style="margin-top:10px" onclick="biImportarExec()">&#128229; Importar</button>`);}
+async function biXLSX(){
+  if(window.XLSX)return window.XLSX;
+  await new Promise((res,rej)=>{const s=document.createElement("script");
+    s.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+    s.onload=res;s.onerror=()=>rej(new Error("não consegui baixar o leitor de Excel — confira a internet e tente de novo"));
+    document.head.appendChild(s);});
+  return window.XLSX;}
+async function biImportarExec(){
+  const f=(ge("bi-file").files||[])[0];
+  if(!f){toast("Escolha o arquivo .xlsx do B.I.","erro");return;}
+  toast("Lendo o Excel…");
+  let linhas;
+  try{
+    const X=await biXLSX();
+    const wb=X.read(await f.arrayBuffer(),{cellDates:true});
+    const ws=wb.Sheets["Export"]||wb.Sheets[wb.SheetNames[0]];
+    const arr=X.utils.sheet_to_json(ws,{header:1,raw:true});
+    const iso=v=>v instanceof Date?new Date(v.getTime()-v.getTimezoneOffset()*60000).toISOString().slice(0,10):null;
+    const nu=v=>{const n=parseFloat(v);return isNaN(n)?null:String(n);};
+    linhas=arr.slice(1).filter(r=>r&&r[1]!=null&&String(r[1]).trim()).map(r=>({
+      fil:r[0]??null,nro:String(r[1]).trim(),parc:String(r[2]??""),vcto:iso(r[3]),
+      val:nu(r[5]),rec:nu(r[6]),baixa:iso(r[7]),emp:String(r[8]??"").trim(),
+      cnpj:String(r[9]??""),st:r[10]??null,prod:r[11]??null,vert:r[12]??null,
+      tipo:r[13]??null,esp:r[14]??null,inc:iso(r[15]),proto:String(r[16]??""),
+      uf:r[17]??null,franq:r[21]??null,adv:r[22]??null,fp:String(r[23]??""),pn:String(r[24]??"")}));
+  }catch(e){toast("Não consegui ler o arquivo: "+e.message,"erro");return;}
+  if(!linhas.length){toast("Não achei linhas na aba Export — é o export certo do B.I.?","erro");return;}
+  toast("Enviando "+linhas.length+" parcela(s)…");
+  let r;try{r=await DB.biImportar({arquivo:f.name,carimbo:(ge("bi-carimbo").value||"").trim(),linhas});}
+  catch(e){toast("Erro: "+e.message,"erro");return;}
+  fecharModal2();
+  toast(`📥 B.I. importado: ${r.novas} parcela(s) nova(s), ${r.atualizadas} atualizada(s) · cadastro: ${r.pe} PE / ${r.pi} PI · ${r.novos_mural} cliente(s) novo(s) anunciado(s) no quadro`,"ok");
+  hsRoboCentral();}
 // 📍 paradas na mesma etapa além do limite — aviso na Central das heads
 function etapasParadasCentral(){
   const el=ge("ct-etapas");if(!el)return;
