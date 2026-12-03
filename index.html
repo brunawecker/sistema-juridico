@@ -3257,7 +3257,7 @@ async function painelParaCorrigir(alvoId){
           <span style="font-size:11px;color:${cor};font-weight:600;margin-left:6px">${txt}</span></div>
         <span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
           ${t.correcao_link?(urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" style="font-size:11px;color:var(--dani)">&#128193; Pasta</a>`:`<span style="font-size:11px;color:var(--gray)" title="${esc(t.correcao_link)}">&#128206; ${/anex/i.test(t.correcao_link)?"anexado na tarefa":"sem link válido"}</span>`):""}
-          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','doc')" title="baixa a última versão salva do parecer preenchido pelo assessor">&#128196; Parecer (Word)</button>`:""}
+          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA (versão comercial); se ainda não foi gerado, baixa o levantamento preenchido pelo assessor">&#10024; Parecer (Word)</button>`:""}
           <button class="btn btp btsm" onclick="devolverCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#8617; Devolver ao assessor</button>
           ${E.perfil.head_sim?`<button class="btn bts btsm" onclick="repassarCorrecao('${esc(t.id_tarefa)}')" title="manda a correção para outra pessoa — o link e a justificativa ficam">&#128101; Repassar</button>`:""}
           ${(E.perfil.head_sim&&d<0)?`<button class="btn bts btsm" onclick="puxarCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#9995; ${String(t.correcao_head||"").toLowerCase()===meu?"Renovar prazo (1d útil)":"Puxar para mim"}</button>`:""}</span></div>
@@ -4347,12 +4347,18 @@ function levBaixarParecer(){
   levDownloadDoc(levParecerHTML(true),"Levantamento - "+(cli.nome||"cliente")+" - "+new Date().toLocaleDateString("pt-BR").replace(/\//g,"-"));
   toast("✓ Parecer baixado em Word e salvo no sistema — revise antes de enviar.","ok");}
 // ⬇ nas tarefas CONCLUÍDAS: baixa o que ficou salvo no banco
+// tipo: 'doc' = levantamento preenchido · 'vc' = parecer elaborado pela IA ·
+// 'auto' = o parecer da IA se já foi gerado, senão o levantamento (botões das
+// listas de correção — sugestão da equipe, 03/12/2026: revisar o parecer pronto)
 async function levBaixarSalvo(id,tipo){
   let reg;try{reg=await DB.levantamentoDe(id);}catch(e){toast("Erro: "+e.message,"erro");return;}
-  const d=(reg&&reg.dados)||{};const o=tipo==="vc"?d.vc:d.doc;
+  const d=(reg&&reg.dados)||{};
+  if(tipo==="auto")tipo=(d.vc&&d.vc.html)?"vc":"doc";
+  const o=tipo==="vc"?d.vc:d.doc;
   if(!o||!o.html){toast(tipo==="vc"?"Esta tarefa não tem versão comercial gerada.":"Esta tarefa não tem parecer salvo — a ficha pode não ter sido preenchida.","erro");return;}
   levDownloadDoc(o.html,(tipo==="vc"?"Proposta Comercial - ":"Levantamento - ")+id);
-  toast("✓ Baixado — versão salva em "+new Date(o.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+(o.autor?" por "+o.autor:""),"ok");}
+  const rot=tipo==="vc"?"✓ Parecer da IA baixado":"✓ Levantamento baixado (a IA ainda não gerou o parecer desta tarefa)";
+  toast(rot+" — versão salva em "+new Date(o.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+(o.autor?" por "+o.autor:""),"ok");}
 function levCopiarParecer(){const el=ge("lev-par-doc");levCopia(el?el.innerText.trim():"","Texto do parecer copiado.");}
 function levCopia(t,msg){
   if(!t){toast("Nada para copiar ainda.","erro");return;}
@@ -7072,7 +7078,7 @@ function desenhaCorrCentral(ts){
       return `<div class="linha-item"><span style="font-size:12.5px;cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')">
         ${chegouHj(t)?'<span class="tag tek">chegou hoje</span> ':""}<b>${esc(t.cliente)}</b> · ${esc(t.operacao||"")} · &#128100; ${esc(t.assessor||"")} ${pr}</span>
         <span style="white-space:nowrap">${t.correcao_link&&urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" onclick="salvarPastaSeVazia('${esc(t.id_cliente||"")}','${esc(urlPasta(t.correcao_link))}')" class="btn bts btsm" style="text-decoration:none">&#128193; Pasta</a> `:t.correcao_link?'<span style="font-size:10.5px;color:var(--gray)">&#128206; anexo no card</span> ':""}
-        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','doc')" title="baixa a última versão salva do parecer preenchido">&#128196; Word</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
+        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA; se ainda não foi gerado, baixa o levantamento preenchido">&#10024; Word</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
     <div style="font-size:10.5px;color:var(--gray);margin-top:4px">${E.perfil.head_sim?`Passou do prazo de retorno, a correção sai daqui (${vencidas.length} já saíram hoje por prazo${vencidas.length?" — estão no painel Para Corrigir do Minhas Tarefas":""}).${minhas.some(travada)?" As antigas travadas com você continuam aqui até serem devolvidas.":""}`:`Correção vencida continua à vista e conta como <b style="color:var(--red)">atraso de quem corrige</b> — devolva o quanto antes.`}</div></div>`;
 }
 // 🔁 Central da head (Bruna, 19/09/2026): pedidos de redirecionamento para
