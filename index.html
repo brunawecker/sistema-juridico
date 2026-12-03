@@ -4207,14 +4207,16 @@ function levVcParse(texto){
   return{html:html,avisos:av};}
 async function levVcGerar(){
   const L=E._lev;if(!L||!E.atual||L.tarefa!==E.atual.id_tarefa)return;
-  if(!L.sel.length){toast("Faça a precificação primeiro — a seção de investimento usa os honorários oficiais.","erro");levAba("pre");return;}
+  if(!L.sel.length&&!levPrfOn()){toast("Faça a precificação primeiro — a seção de investimento usa os honorários oficiais.","erro");levAba("pre");return;}
   const f=L.legadoOk?0:levFaltas();
   if(f>0&&!confirm("A ficha ainda tem "+f+" campo(s) em aberto — a IA vai marcar [CONFIRMAR] no que faltar. Gerar mesmo assim?"))return;
   L.v.rfb_total=levTotalRFB();
-  const o=levAplicaAjustes(ORC.orcar(L.sel,L.v));
-  const hon=levTextoProposta()
-    +"\nTotal do investimento fixo à vista: "+(o.totalFixo>0?ORC.fmt(o.totalFixo):"—")
-    +" · Êxito estimado: "+(o.exito&&o.exito.valor!=null?ORC.fmt(o.exito.valor):"20% sobre o desconto obtido");
+  const o=L.sel.length?levAplicaAjustes(ORC.orcar(L.sel,L.v)):{totalFixo:0,exito:null};
+  let hon=levTextoProposta()
+    +(L.sel.length?"\nTotal do investimento fixo à vista: "+(o.totalFixo>0?ORC.fmt(o.totalFixo):"—")
+    +" · Êxito estimado: "+(o.exito&&o.exito.valor!=null?ORC.fmt(o.exito.valor):"20% sobre o desconto obtido"):"");
+  // PRF marcado: a IA recebe a seção aprovada e precisa reproduzi-la no fim
+  if(levPrfOn())hon+="\n\nASSESSORIA JURÍDICA (PRF) INCLUÍDA NESTA PROPOSTA — inclua, como seção própria ao FINAL do documento (antes dos próximos passos), com o título abaixo e TODOS os itens (pode adaptar o tom, não omitir nada):\n"+levPrfSecaoTexto();
   const bt=ge("lev-vc-btn");
   if(bt){bt.disabled=true;bt.innerHTML="&#10024; gerando… (uns 3 a 5 min — pode seguir trabalhando nesta tela)";}
   clearTimeout(E._levTimer);try{await levSalvaFlush();}catch(e){}
@@ -4307,8 +4309,9 @@ function levParecerHTML(paraWord){
     ${(x.x_futuro||"").trim()?tx("x_futuro"):(futRows.length?"":tx("x_futuro"))}
     ${h4("Análise e recomendação")}${tx("x_estrategia")}
     ${h3("5. Investimento")}
-    ${o&&o.blocos.some(b=>b.alerta!=="vermelho")?`<p style="font-size:13px">${esc(levTextoProposta()).replace(/\n/g,"<br>")}</p>`:`<p style="color:#607D8B;font-size:12px">— marque os produtos na aba Precificação e as condições entram aqui sozinhas —</p>`}
+    ${(o&&o.blocos.some(b=>b.alerta!=="vermelho"))||levPrfOn()?`<p style="font-size:13px">${esc(levTextoProposta()).replace(/\n/g,"<br>")}</p>`:`<p style="color:#607D8B;font-size:12px">— marque os produtos na aba Precificação e as condições entram aqui sozinhas —</p>`}
     ${(x.validade_proposta||"").trim()?`<p style="font-size:13px"><b>Proposta válida até ${brData(x.validade_proposta)}.</b></p>`:""}
+    ${levPrfOn()?h3("6. "+PRF_TEXTO.titulo)+levPrfSecaoHTML():""}
     <div style="font-size:11px;color:#607D8B;font-style:italic;margin-top:14px">Versão de trabalho gerada pelo sistema a partir do levantamento — revise antes de enviar ao cliente.</div>`;}
 // 📋 Ver dados preenchidos (Bruna, 02/12/2026): a ficha salva no banco vira
 // uma visualização somente-leitura no card da operação — mesmo concluída,
@@ -4347,9 +4350,10 @@ function levDadosHTML(d,paraWord){
           if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
         if(val!=null&&val!=="")rs+=linha(esc(it.r||it.id),val);});
       if(rs)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">${esc(sec.t)}</div><table style="width:100%;border-collapse:collapse">${rs}</table>`;});
-    // precificação marcada (produtos + condições) também é dado preenchido
-    if((d.sel||[]).length){const o=ORC.orcar(d.sel,v);
-      h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Precificação</div><table style="width:100%;border-collapse:collapse">${linha("Produtos marcados",esc(d.sel.map(k=>(LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k).join(", ")))}${o&&o.totalFixo>0?linha("Investimento fixo à vista",F(o.totalFixo)):""}</table>`;}
+    // precificação marcada (produtos + condições + PRF) também é dado preenchido
+    const prfOn=String(x.prf_on||"")==="Sim";
+    if((d.sel||[]).length||prfOn){const o=(d.sel||[]).length?ORC.orcar(d.sel,v):null;const pd=levPrfDados();
+      h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Precificação</div><table style="width:100%;border-collapse:collapse">${(d.sel||[]).length?linha("Produtos marcados",esc(d.sel.map(k=>(LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k).join(", "))):""}${o&&o.totalFixo>0?linha("Investimento fixo à vista",F(o.totalFixo)):""}${prfOn?linha("PRF — Assessoria jurídica",esc(levPrfInvestimento()))+(pd.forma?linha("PRF — forma de pagamento",esc(pd.forma)):""):""}</table>`;}
   }catch(e){h=`<div style="font-size:12px;color:${paraWord?"#C0392B":"var(--red)"}">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
   E._lev=guarda;
   return h;}
@@ -4394,7 +4398,7 @@ async function levEmitirDocs(t,momento){
   // 1) versão comercial: falta? a IA gera agora (opção A — o assessor espera)
   let avisoVc="";
   if(!(L.vc&&L.vc.html)){
-    if(!L.sel.length)avisoVc="sem precificação marcada — a versão comercial não foi gerada";
+    if(!L.sel.length&&!levPrfOn())avisoVc="sem precificação marcada — a versão comercial não foi gerada";
     else{toast("A versão comercial ainda não existe — a IA vai gerar agora. Pode levar alguns minutos; aguarde nesta tela.","ok");
       try{await levVcGerar();}catch(e){}
       if(!(L.vc&&L.vc.html))avisoVc="a IA não conseguiu gerar a versão comercial agora";}}
@@ -4514,6 +4518,72 @@ function levAjDesfazer(chave){
   delete L.aj[chave];levSalvaAgenda();
   toast("Ajuste desfeito — vale o valor sugerido pelo sistema.","ok");
   levDesenhaPre();levDesenhaParecer();}
+// ===== PRF — Plano de Recuperação Fiscal (Bruna, 03/12/2026) =====
+// Produto OPCIONAL da precificação, fora do motor ORC: o assessor marca e
+// informa valor e forma de pagamento à mão (sem tabela de preço — os dados
+// ficam guardados na ficha para, no futuro, virar padrão). Marcado, a proposta
+// ganha a seção "Assessoria jurídica contínua" (texto aprovado pela Bruna).
+// Pedidos do portal do franqueado veem o bloco em destaque.
+const PRF_ESFERAS=["Federal","Estadual","Federal e Estadual"],PRF_FORMAS=["Boleto","Cartão","Pix","Transferência"];
+const PRF_TEXTO={
+  titulo:"Assessoria jurídica contínua: o que está incluído no Plano de Recuperação Fiscal",
+  abertura:"Além das ações descritas nesta proposta, o Plano de Recuperação Fiscal garante à empresa uma assessoria jurídica dedicada por 12 meses, renovável, atuando em três frentes integradas.",
+  frentes:[["1. Auditoria.","Revisão minuciosa de todos os débitos fiscais, com identificação de erros de inscrição, nulidades e prescrição, revisão de juros e multas e um parecer personalizado sobre o impacto da reforma tributária para a empresa."],
+    ["2. Defesa.","Proteção estratégica contra execuções fiscais atuais e futuras, com petições e recursos quando necessário, suspensão de cobranças indevidas, proteção do patrimônio da empresa e dos sócios e consultas ilimitadas nas áreas tributária, bancária, trabalhista, agronegócio e empresarial."],
+    ["3. Renegociações.","Estratégias personalizadas de negociação, conduzidas por especialistas em acordos e apoiadas em canais diretos com a Receita Federal, a Procuradoria da Fazenda Nacional e mais de 30 instituições financeiras, buscando a menor parcela, o maior prazo e a regularidade com liberação de certidões."]],
+  garantia:["Garantia de resultado.","Se em 12 meses não houver nenhum resultado efetivo, como parcelamento, transação ou redução do débito, o valor pago pela assessoria é devolvido integralmente."],
+  exito:"Sobre o proveito econômico obtido, honorários de êxito entre 10% e 20%, ajustados na conclusão do trabalho. Custas judiciais e despesas ordinárias correm por conta da empresa, sempre mediante autorização prévia."};
+function levPrfOn(){const L=E._lev;return !!(L&&L.x&&L.x.prf_on==="Sim");}
+function levPrfDados(){const L=E._lev||{};const v=L.v||{},x=L.x||{};
+  return {total:v.prf_total??null,entrada:v.prf_entrada??null,entrada_dt:x.prf_entrada_dt||"",n:v.prf_parc_n??null,
+    parc:v.prf_parc_v??null,dia:v.prf_venc_dia??null,esfera:x.prf_esfera||"",forma:x.prf_forma||""};}
+function levPrfFaltas(){const d=levPrfDados(),f=[];
+  if(d.total==null)f.push("valor total");if(d.entrada==null)f.push("valor da entrada");if(!d.entrada_dt)f.push("data da entrada");
+  if(d.n==null)f.push("quantidade de parcelas");if(d.parc==null)f.push("valor da parcela");if(d.dia==null)f.push("dia de vencimento");
+  if(!d.esfera)f.push("esfera");if(!d.forma)f.push("forma de pagamento");return f;}
+// frase do investimento do PRF (proposta, parecer, IA) — o que faltar vai entre [colchetes]
+function levPrfInvestimento(){const d=levPrfDados(),F=x=>"R$ "+ORC.fmt(x);
+  return `${d.total!=null?F(d.total):"[valor total]"}, com entrada de ${d.entrada!=null?F(d.entrada):"[valor]"} em ${d.entrada_dt?brData(d.entrada_dt):"[data]"} e `
+    +`${d.n!=null?Math.round(d.n):"[N]"} parcela(s) de ${d.parc!=null?F(d.parc):"[valor]"} com vencimento todo dia ${d.dia!=null?Math.round(d.dia):"[D]"}, `
+    +`atuação na esfera ${d.esfera?d.esfera.toLowerCase():"[estadual/federal]"}${d.forma?", pagamento por "+d.forma.toLowerCase():""}.`;}
+function levPrfLinha(){return "PRF — Assessoria jurídica (Plano de Recuperação Fiscal): "+levPrfInvestimento();}
+function levPrfSecaoHTML(){
+  const p=t=>`<p style="font-size:13px">${t}</p>`;
+  return p(esc(PRF_TEXTO.abertura))+PRF_TEXTO.frentes.map(([t,x])=>p(`<b>${esc(t)}</b> ${esc(x)}`)).join("")
+    +p(`<b>${esc(PRF_TEXTO.garantia[0])}</b> ${esc(PRF_TEXTO.garantia[1])}`)
+    +p(`<b>Investimento.</b> ${esc(levPrfInvestimento())} ${esc(PRF_TEXTO.exito)}`);}
+function levPrfSecaoTexto(){
+  return PRF_TEXTO.titulo+"\n"+PRF_TEXTO.abertura+"\n"+PRF_TEXTO.frentes.map(([t,x])=>t+" "+x).join("\n")
+    +"\n"+PRF_TEXTO.garantia.join(" ")+"\nInvestimento. "+levPrfInvestimento()+" "+PRF_TEXTO.exito;}
+function levPrfToggle(on){const L=E._lev;if(!L)return;L.x.prf_on=on?"Sim":"Não";levSalvaAgenda();levResumoCard();levDesenhaPre();}
+function levPrfHTML(){
+  const L=E._lev,F=ORC.fmt,on=levPrfOn(),d=levPrfDados();
+  const franq=/franqueado/i.test((E.atual||{}).operacao||"");
+  const num=(id,rot,val,tipo,dica)=>`<div><div style="font-size:12px;font-weight:700;margin-bottom:3px">${rot}</div>
+      <input class="fi" style="margin:0" inputmode="decimal" placeholder="${tipo==="int"?"0":"0,00"}" value="${val==null?"":(tipo==="int"?String(val):F(val))}"
+        oninput="levNum('${id}',this.value,this)" onblur="levNumBlur(this,'${id}','${tipo}')">
+      <div id="lev-warn-${id}" style="display:none;font-size:10.5px;color:var(--amber);font-weight:700;margin-top:2px">⚠ só número</div>
+      ${dica?`<div style="font-size:10.5px;color:var(--gray)">${dica}</div>`:""}</div>`;
+  const sel=(id,rot,ops,val)=>`<div><div style="font-size:12px;font-weight:700;margin-bottom:3px">${rot}</div>
+      <select class="fsel" style="margin:0;width:100%" onchange="levTxt('${id}',this.value)"><option value="">— escolher —</option>${ops.map(o=>`<option ${val===o?"selected":""}>${o}</option>`).join("")}</select></div>`;
+  const faltas=on?levPrfFaltas():[];
+  return `<div class="painel" style="border-left:4px solid ${on?"var(--roxo)":"var(--border)"};margin:4px 0 12px;${franq&&!on?"background:#FBF7FF":""}">
+    <label style="display:flex;gap:9px;align-items:center;cursor:pointer">
+      <input type="checkbox" ${on?"checked":""} style="width:17px;height:17px" onchange="levPrfToggle(this.checked)">
+      <span><b style="font-size:13px">PRF — Assessoria jurídica (Plano de Recuperação Fiscal)</b> <span class="tag ${on?"ts":"tm"}">opcional</span><br>
+      <span style="font-size:11px;color:var(--gray)">contrato padrão de assessoria anual: auditoria, defesa e renegociações. Marcado, a proposta ganha a seção "o que está incluído" e o investimento que você informar abaixo.${franq?' <b style="color:var(--roxo)">Pedido de franqueado: ofereça o PRF.</b>':""}</span></span></label>
+    ${on?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:10px">
+      ${num("prf_total","Valor total do contrato (R$)",d.total,"num","")}
+      ${num("prf_entrada","Valor da entrada (R$)",d.entrada,"num","")}
+      <div><div style="font-size:12px;font-weight:700;margin-bottom:3px">Data da entrada</div><input type="date" class="fi" style="margin:0" value="${esc(d.entrada_dt)}" onchange="levTxt('prf_entrada_dt',this.value)"></div>
+      ${num("prf_parc_n","Quantidade de parcelas",d.n,"int","")}
+      ${num("prf_parc_v","Valor de cada parcela (R$)",d.parc,"num","")}
+      ${num("prf_venc_dia","Vencimento todo dia",d.dia,"int","1 a 31")}
+      ${sel("prf_esfera","Esfera de atuação",PRF_ESFERAS,d.esfera)}
+      ${sel("prf_forma","Forma de pagamento",PRF_FORMAS,d.forma)}</div>
+      <div style="font-size:11.5px;margin-top:9px;padding:8px 11px;border-radius:9px;background:${faltas.length?"var(--amber-lt)":"var(--green-lt)"};color:${faltas.length?"#7F6000":"var(--green)"}">
+        ${faltas.length?"⚠ Falta informar: "+esc(faltas.join(", "))+" — o que faltar sai entre [colchetes] na proposta.":"✓ "+esc(levPrfInvestimento())}</div>
+      <div style="font-size:10.5px;color:var(--gray);margin-top:5px">Sem valor pré-definido por enquanto — o que você informar fica guardado na ficha para montarmos o padrão depois.</div>`:""}</div>`;}
 function levDesenhaPre(){
   const box=ge("lev-v-pre");if(!box||!E._lev)return;
   const L=E._lev,F=ORC.fmt;
@@ -4585,6 +4655,7 @@ function levDesenhaPre(){
   box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">💡 Débitos, entradas e CAPAG <b>já vieram do levantamento</b> — marque os produtos e confira. Amarelo = requer aprovação de ${ORC.P.APROVADORES}; vermelho = corrija o dado.</div>
     <div class="bloco-t">O que vai na proposta? (pode mais de um)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-bottom:12px">${prods}</div>
+    ${levPrfHTML()}
     <div class="bloco-t">Números do caso</div>${campos}
     <div class="bloco-t" style="margin-top:12px">Validade da proposta</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -4592,8 +4663,9 @@ function levDesenhaPre(){
       <span style="font-size:11px;color:var(--gray)">prazo para o cliente aceitar — entra nos "Próximos passos" da versão comercial (vazio = a IA marca [CONFIRMAR])</span></div>
     ${L.sel.length?`<div class="bloco-t" style="margin-top:12px">Orçamento</div>${res}${tot}`:""}`;}
 function levTextoProposta(){
-  const L=E._lev;if(!L||!L.sel.length)return "";
+  const L=E._lev;if(!L||(!L.sel.length&&!levPrfOn()))return "";
   L.v.rfb_total=levTotalRFB();
+  if(!L.sel.length)return levPrfLinha();   // só o PRF marcado
   const o=levAplicaAjustes(ORC.orcar(L.sel,L.v)),F=ORC.fmt,Ls=[];
   o.blocos.forEach(b=>{
     if(b.alerta==="vermelho")return;
@@ -4604,6 +4676,7 @@ function levTextoProposta(){
     else if(b.exito)Ls.push(`${nome}: honorários no êxito (${b.chave==="cred"?"30% sobre os créditos recuperados":"10% da redução da entrada"})`);
     else Ls.push(`${nome}: ${ORC.pagTxt(b.pag)}`);});
   if(!L.sel.includes("soex"))Ls.push("Êxito: 20% sobre o desconto obtido");
+  if(levPrfOn())Ls.push(levPrfLinha());
   return Ls.join("\n");}
 function levCopiarProposta(){levCopia(levTextoProposta(),"Texto da proposta copiado — sem cifrão e sem memória de cálculo, pronto para colar.");}
 // ⚖ multi-processo (24/09/2026): lista de processos do card, com status,
