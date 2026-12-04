@@ -801,6 +801,7 @@ const L = {  // modo local (servidor de teste na máquina)
   async abPedir(){throw new Error("Pedidos de abordagem funcionam no site publicado.");},
   async abDecidir(){throw new Error("Funciona no site publicado.");},
   async abVisto(){return{ok:true};},
+  async abAnotar(){throw new Error("Funciona no site publicado.");},
   async equipeAdd(){throw new Error("Gestão da equipe funciona no site publicado.");},
   async presencaPing(){return{ok:true};},
   async presencas(){return[];},
@@ -1033,6 +1034,7 @@ const S = {
   async abPedir(idc,op,obs){return okS(await supa.rpc("abordagem_pedir",{p_id_cliente:idc,p_operacao:op,p_obs:obs||""}));},
   async abDecidir(id,aprovar,motivo){return okS(await supa.rpc("abordagem_decidir",{p_id:id,p_aprovar:aprovar,p_motivo:motivo||""}));},
   async abVisto(id){return okS(await supa.rpc("abordagem_visto",{p_id:id}));},
+  async abAnotar(id,texto){return okS(await supa.rpc("abordagem_anotar",{p_id:id,p_texto:texto}));},
   async casos(){return paginadoS(()=>supa.from("casos_encerrados").select("*").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
   async propostas(){return okS(await supa.from("propostas_visiveis").select("*").order("linha",{ascending:false}))||[];},
   async docsProposta(idProp){return okS(await supa.from("documentos").select("*").eq("id_tarefa",idProp).order("linha",{ascending:false}))||[];},
@@ -9335,6 +9337,8 @@ function prospecBlocoHTML(id,c){
   const podePedir=!isHead&&!["Nicholas","Raquel"].includes(E.perfil.nome_sistema)&&!E.perfil.vendo_como_outro;
   const chips=prospecChipsAuto(id);
   const notas=(((E._prosEquipe||{})[id])||[]);
+  const meuAprov=(((E._abPed||{})[id])||[]).find(a=>a.status==="APROVADO"&&ehMeuNome(a.solicitante)
+    &&a.decidido_dt&&(Date.now()-new Date(String(a.decidido_dt).slice(0,10)+"T12:00:00"))/86400000<=30);
   const linhaNota=n=>`<div style="font-size:11.5px;margin-top:4px;border-left:3px solid #D8CCF4;padding-left:8px">
       <b style="color:#6B4FBF">${esc(n.autor)}</b> · ${brData(String(n.criado||"").slice(0,10))}${String(n.status||"").trim()?` · <b>${esc(n.status)}</b>`:""}${n.voltar_em?` · &#9200; rever em ${brData(String(n.voltar_em).slice(0,10))}`:""}
       ${String(n.texto||"").trim()?`<br><span style="color:var(--gray)">${esc(n.texto)}</span>`:""}</div>`;
@@ -9342,6 +9346,8 @@ function prospecBlocoHTML(id,c){
     <div class="bloco-t" style="color:#6B4FBF">&#128269; Prospecção e abordagem</div>
     <div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px">
       ${chips.length?chips.join(""):`<span style="font-size:11.5px;color:var(--gray)">${E._props?"Nada rodando: sem tarefa ativa, sem proposta e sem pedido — campo livre para analisar.":"Carregando propostas…"}</span>`}</div>
+    ${meuAprov?`<div class="linha-acao" style="margin-bottom:6px"><button class="btn bts btsm" onclick="abAnotarModal('${esc(meuAprov.id)}')">&#9997;&#65039; Anotar andamento da abordagem</button>
+      <span style="font-size:10.5px;color:var(--gray)">ainda sem a proposta? justifique aqui — a head lê na Central do Dia</span></div>`:""}
     ${podePedir?`<div class="linha-acao" style="margin-bottom:6px"><button class="btn btp btsm" onclick="abrirPedidoAbordagem('${esc(id)}')">&#128587; Pedir autorização para abordar</button>
       <span style="font-size:10.5px;color:var(--gray)">a head do cliente decide na Central do Dia — a resposta aparece no seu Minhas Tarefas</span></div>`:""}
     <div style="background:white;border:1px dashed #D8CCF4;border-radius:8px;padding:7px 9px">
@@ -9480,7 +9486,10 @@ async function abordagemCentral(){
         <button class="btn btg btsm" onclick="abDecidirUI('${esc(p.id)}',true)">&#10003; Autorizar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="abDecidirUI('${esc(p.id)}',false)">&#10007; Recusar</button></span></div>`).join("")}
     ${parados.length?`<div style="font-size:11px;font-weight:700;color:#B45309;margin-top:6px">&#9203; Autorizados sem proposta (5+ dias úteis)</div>
-      ${parados.map(p=>`<div class="linha-item"><span style="font-size:12px"><b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} · <b>${esc(p.solicitante)}</b> autorizado em ${brData(p.decidido_dt)} e a proposta ainda não entrou no sistema — cobre.</span></div>`).join("")}`:""}
+      ${parados.map(p=>{const an=String(p.andamento||"").split("\n").map(s=>s.trim()).filter(Boolean);
+        return `<div class="linha-item"><span style="font-size:12px"><b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} · <b>${esc(p.solicitante)}</b> autorizado em ${brData(p.decidido_dt)} e a proposta ainda não entrou no sistema${
+          an.length?`<br><span style="color:#6B4FBF">&#9997;&#65039; justificativas de ${esc(p.solicitante)}:</span> <i>${esc(an.slice(-2).join(" · "))}</i>`
+          :" — <b>sem justificativa do assessor — cobre.</b>"}</span></div>`;}).join("")}`:""}
     <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Regra combinada: autorizou &rarr; 1ª comunicação no grupo de atendimento + proposta no sistema em até 5 dias úteis. Recusa sempre com motivo (o assessor lê no Minhas Tarefas).</div></div>`;
 }
 async function abDecidirUI(id,aprovar){
@@ -9509,7 +9518,7 @@ function abDecisoesHtml(){
     ${E._abMeus.map(p=>`<div class="linha-item"><span style="font-size:12.5px">${p.status==="APROVADO"?"&#9989;":"&#128683;"} <b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} — ${p.status==="APROVADO"
         ?`<b style="color:var(--green)">autorizado</b> por ${esc(p.decidido_por||"head")}${p.decidido_dt?" em "+brData(p.decidido_dt):""}${String(p.motivo||"").trim()?` · recado: <i>"${esc(p.motivo)}"</i>`:""}. Lembre: 1ª comunicação no grupo de atendimento do cliente + criar a proposta no sistema em até 5 dias úteis.`
         :`<b style="color:var(--red)">recusado</b> por ${esc(p.decidido_por||"head")}${String(p.motivo||"").trim()?" — motivo: <i>"+esc(p.motivo)+"</i>":""}`}</span>
-      <button class="btn bts btsm" onclick="abVistoUI('${esc(p.id)}')">${p.status==="APROVADO"?"ok &#8594; &#128221; lan&#231;ar proposta":"ok, entendi"}</button></div>`).join("")}</div>`;
+      <span style="white-space:nowrap">${p.status==="APROVADO"?`<button class="btn bts btsm" onclick="abAnotarModal('${esc(p.id)}',true)">&#9997;&#65039; anotar (lan&#231;ar depois)</button> `:""}<button class="btn bts btsm" onclick="abVistoUI('${esc(p.id)}')">${p.status==="APROVADO"?"ok &#8594; &#128221; lan&#231;ar proposta":"ok, entendi"}</button></span></div>`).join("")}</div>`;
 }
 async function abVistoUI(id){
   const p=(E._abMeus||[]).find(x=>x.id===id);
@@ -9528,6 +9537,38 @@ async function abVistoUI(id){
     ["pr-exec","pr-pediu"].forEach(i=>{const el=ge(i);
       if(el&&me&&[...el.options].some(o=>o.value===me))el.value=me;});
     toast("Abordagem autorizada → lance a proposta (prazo: 5 dias úteis). Para deixar para depois, é só fechar o formulário.","ok");}
+}
+// ✍️ anotações de andamento da abordagem autorizada (Bruna, 04/12/2026):
+// autorizado mas sem lançar a proposta na hora → o assessor justifica aqui
+// (botão no Minhas Tarefas e na ficha do cliente); a head lê no bloco
+// "Autorizados sem proposta" da Central. O prazo de 5 dias úteis segue valendo.
+function abAnotarModal(id,daLista){
+  const p=(E._abMeus||[]).find(x=>x.id===id)
+    ||[].concat(...Object.values(E._abPed||{})).find(x=>x.id===id)||{id:id};
+  E._abAnotarPed=p;E._abAnotarLista=!!daLista;
+  const an=String(p.andamento||"").split("\n").map(s=>s.trim()).filter(Boolean);
+  modal2("&#9997;&#65039; Andamento da abordagem autorizada",esc([p.cliente||p.id_cliente||"",p.operacao||""].filter(Boolean).join(" · ")),`
+    ${an.length?`<div style="font-size:11.5px;background:var(--ice);border-radius:8px;padding:7px 9px;margin-bottom:7px"><b>Anotações anteriores:</b><br>${an.map(esc).join("<br>")}</div>`:""}
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">Ainda não vai lançar a proposta? Anote o que está acontecendo — a head lê a justificativa na Central do Dia. O prazo combinado de 5 dias úteis continua valendo.</div>
+    <textarea class="fta" id="ab-anota-tx" rows="3" placeholder="Ex.: falei no grupo hoje, sócio viaja e pediu retorno na segunda — proposta entra até lá"></textarea>
+    <button class="btn btp btw" style="margin-top:8px" onclick="umaVez(abAnotarSalvar)">&#128190; Salvar anotação</button>`);
+}
+async function abAnotarSalvar(){
+  const p=E._abAnotarPed||{},tx=((ge("ab-anota-tx")||{}).value||"").trim();
+  if(!tx){toast("Escreva a anotação.","erro");return;}
+  try{await DB.abAnotar(p.id,tx);}catch(e){toast(e.message,"erro");return;}
+  p.andamento=(p.andamento?p.andamento+"\n":"")+brData(hojeISO()).slice(0,5)+" — "+tx;
+  if(p.id_cliente){
+    const n={id_cliente:p.id_cliente,autor:E.perfil.nome_sistema,status:"✍️ Andamento da abordagem ("+(p.operacao||"")+")",texto:tx,criado:new Date().toISOString()};
+    E._prosEquipe=E._prosEquipe||{};(E._prosEquipe[p.id_cliente]=E._prosEquipe[p.id_cliente]||[]).unshift(n);
+    E._prosUlt=E._prosUlt||{};E._prosUlt[p.id_cliente]=n;}
+  fecharModal2();
+  if(E._abAnotarLista){
+    try{await DB.abVisto(p.id);}catch(e){}
+    E._abMeus=(E._abMeus||[]).filter(x=>x.id!==p.id);
+    const b=ge("ab-meus-box");if(b)b.outerHTML=`<div id="ab-meus-box">${abDecisoesHtml()}</div>`;}
+  const cb=p.id_cliente?ge("cb-"+p.id_cliente):null;if(cb){cb.dataset.ok="";prepCliente(p.id_cliente);}
+  toast("Anotação salva — a head vê a justificativa na Central do Dia.","ok");
 }
 // esteira TAX: muda o status (grava data + histórico) e atualiza o selo
 async function setTaxCli(id,status){
