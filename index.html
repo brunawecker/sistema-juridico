@@ -9328,7 +9328,8 @@ function prospecChipsAuto(id){
       chips.push(`<span class="tag" style="background:var(--amber);color:white">&#129309; ${esc(p.produtos||"proposta")} em tratativa — ${esc(p.status||"")}${quem?" (com "+esc(quem)+")":""}</span>`);});
   (((E._abPed||{})[id])||[]).forEach(a=>{
     if(a.status==="PENDENTE")chips.push(`<span class="tag" style="background:var(--amber-lt);color:#7F6000">&#128587; ${esc(a.operacao)} — pedido de ${esc(a.solicitante)} aguardando a head${a.criado_dt?" desde "+brData(a.criado_dt):""}</span>`);
-    else if(a.status==="APROVADO")chips.push(`<span class="tag" style="background:#E6F7F1;color:#0E7C66">&#9989; ${esc(a.operacao)} — ${esc(a.solicitante)} autorizado${a.decidido_dt?" em "+brData(a.decidido_dt):""}</span>`);
+    else if(a.status==="APROVADO"){const r=abReserva(a,E._props||[]);
+      chips.push(`<span class="tag" style="background:${r&&r.perdida?"#FDEBEA":"#E6F7F1"};color:${r&&r.perdida?"#B3261E":"#0E7C66"}">&#9989; ${esc(a.operacao)} — ${esc(a.solicitante)} autorizado${a.decidido_dt?" em "+brData(a.decidido_dt):""}${r?(r.perdida?" · &#9940; reserva perdida (5 dias úteis sem proposta nem anotação)":" · reserva até "+brData(r.fim.toISOString().slice(0,10))):""}</span>`);}
     else chips.push(`<span class="tag" style="background:#FDEBEA;color:#B3261E">&#128683; ${esc(a.operacao)} — recusado p/ ${esc(a.solicitante)}${a.decidido_dt?" em "+brData(a.decidido_dt):""}</span>`);});
   return chips;
 }
@@ -9347,7 +9348,7 @@ function prospecBlocoHTML(id,c){
     <div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px">
       ${chips.length?chips.join(""):`<span style="font-size:11.5px;color:var(--gray)">${E._props?"Nada rodando: sem tarefa ativa, sem proposta e sem pedido — campo livre para analisar.":"Carregando propostas…"}</span>`}</div>
     ${meuAprov?`<div class="linha-acao" style="margin-bottom:6px"><button class="btn bts btsm" onclick="abAnotarModal('${esc(meuAprov.id)}')">&#9997;&#65039; Anotar andamento da abordagem</button>
-      <span style="font-size:10.5px;color:var(--gray)">ainda sem a proposta? justifique aqui — a head lê na Central do Dia</span></div>`:""}
+      <span style="font-size:10.5px;color:var(--gray)">sem a proposta em 5 dias úteis, anote para manter a reserva de mercado — a head lê na Central</span></div>`:""}
     ${podePedir?`<div class="linha-acao" style="margin-bottom:6px"><button class="btn btp btsm" onclick="abrirPedidoAbordagem('${esc(id)}')">&#128587; Pedir autorização para abordar</button>
       <span style="font-size:10.5px;color:var(--gray)">a head do cliente decide na Central do Dia — a resposta aparece no seu Minhas Tarefas</span></div>`:""}
     <div style="background:white;border:1px dashed #D8CCF4;border-radius:8px;padding:7px 9px">
@@ -9388,7 +9389,7 @@ function abrirPedidoAbordagem(id){
     <div class="bloco-t" style="margin-top:8px">Por quê? (opcional, ajuda a head a decidir)</div>
     <textarea class="fta" id="ab-obs" rows="2" placeholder="Ex.: vi dívida ativa de R$ 300 mil sem transação — cabe MS Migração"></textarea>
     <button class="btn btp btw" style="margin-top:8px" onclick="umaVez(confirmarPedidoAbordagem)">&#128587; Enviar pedido para a head</button>
-    <div style="font-size:10.5px;color:var(--gray);text-align:center;margin-top:5px">Aprovou? A 1ª comunicação é no grupo de atendimento e a proposta entra no sistema em até 5 dias úteis.</div>`);
+    <div style="font-size:10.5px;color:var(--gray);text-align:center;margin-top:5px">Aprovou? A 1ª comunicação é no grupo de atendimento e, em até <b>5 dias úteis</b>, a proposta entra no sistema OU você anota o andamento (renova o prazo) — sem nenhum dos dois, a reserva de mercado se perde.</div>`);
 }
 async function confirmarPedidoAbordagem(){
   const id=E._abCli,obs=((ge("ab-obs")||{}).value||"").trim();
@@ -9401,6 +9402,22 @@ async function confirmarPedidoAbordagem(){
   E._prosUlt=E._prosUlt||{};E._prosUlt[id]=n;E._prosMinha=E._prosMinha||{};E._prosMinha[id]=n;
   fecharModal2();toast("Pedido enviado! A head decide na Central do Dia e a resposta aparece no seu Minhas Tarefas.","ok");
   const b=ge("cb-"+id);if(b){b.dataset.ok="";prepCliente(id);}
+}
+// ⏳ reserva de mercado da ABORDAGEM (Bruna, 04/12/2026): 5 dias úteis a partir
+// da autorização, RENOVADOS por cada anotação de andamento (anotado_dt, sql/191).
+// Sem proposta e sem anotação no prazo → reserva perdida, cliente livre.
+// Proposta lançada pelo solicitante → a reserva da proposta (65d) assume.
+// Devolve null se a proposta já entrou; senão {fim:Date, perdida:boolean}.
+function abReserva(p,props){
+  if(p.status!=="APROVADO"||!p.decidido_dt)return null;
+  const dec=String(p.decidido_dt).slice(0,10);
+  if((props||[]).some(pr=>(pr.id_cliente===p.id_cliente
+      ||(Array.isArray(pr.empresas_extras)&&pr.empresas_extras.some(x=>x&&x.id_cliente===p.id_cliente)))
+    &&String(pr.responsavel||pr.quem_pediu||pr.executor||"").trim()===p.solicitante
+    &&String(pr.data_lancamento_dt||"").slice(0,10)>=dec))return null;
+  const an=String(p.anotado_dt||"").slice(0,10);
+  const fim=somaDiasUteis(new Date((an>dec?an:dec)+"T12:00:00"),5);
+  return {fim:fim,perdida:new Date()>fim};
 }
 // Central do Dia (heads): pedidos pendentes dos MEUS clientes (sem head: todas)
 // + aprovados há 5+ dias úteis sem a proposta prometida
@@ -9417,10 +9434,7 @@ async function abordagemCentral(){
     parados=aprov.filter(p=>{
       const dec=String(p.decidido_dt).slice(0,10);
       if(new Date()<somaDiasUteis(new Date(dec+"T12:00:00"),5))return false;
-      return !(props||[]).some(pr=>(pr.id_cliente===p.id_cliente
-          ||(Array.isArray(pr.empresas_extras)&&pr.empresas_extras.some(x=>x&&x.id_cliente===p.id_cliente)))
-        &&String(pr.responsavel||pr.quem_pediu||pr.executor||"").trim()===p.solicitante
-        &&String(pr.data_lancamento_dt||"").slice(0,10)>=dec);});}
+      return !!abReserva(p,props);});}
   if(!pend.length&&!parados.length){el.innerHTML="";return;}
   // 📄 resumo p/ a head decidir sem abrir a gestão do cliente (Bruna, 27/11/2026):
   // tarefas ativas, propostas (resp. + etapa), último follow-up, reserva de
@@ -9464,7 +9478,10 @@ async function abordagemCentral(){
       .sort((a,b2)=>String(b2.decidido_dt||b2.criado_dt||"").localeCompare(String(a.decidido_dt||a.criado_dt||""))).slice(0,2)
       .forEach(q=>{
         if(q.status==="PENDENTE")L.push("⚠ há OUTRO pedido pendente: <b>"+esc(q.solicitante)+"</b> ("+esc(q.operacao)+")");
-        else L.push("⚠ pedido anterior: <b>"+esc(q.solicitante)+"</b> ("+esc(q.operacao)+") — "+(q.status==="APROVADO"?"autorizado":"recusado")+(q.decidido_dt?" em "+brData(q.decidido_dt):"")+(q.status==="RECUSADO"&&String(q.motivo||"").trim()?" · motivo: "+esc(q.motivo):""));});
+        else{let ex="";
+          if(q.status==="APROVADO"){const r=abReserva(q,props);
+            ex=r?(r.perdida?" · <b style='color:var(--red)'>&#9940; reserva perdida — cliente livre</b>":" · reserva ativa até "+brData(r.fim.toISOString().slice(0,10))):" · a proposta entrou";}
+          L.push("⚠ pedido anterior: <b>"+esc(q.solicitante)+"</b> ("+esc(q.operacao)+") — "+(q.status==="APROVADO"?"autorizado":"recusado")+(q.decidido_dt?" em "+brData(q.decidido_dt):"")+(q.status==="RECUSADO"&&String(q.motivo||"").trim()?" · motivo: "+esc(q.motivo):"")+ex);}});
     // caderninho do solicitante sobre este cliente
     const nq=(notasPros||[]).find(n=>n.id_cliente===idc&&String(n.autor||"").trim()===String(p0.solicitante||"").trim()&&!/^(🙋|✅|🚫)/.test(String(n.status||"")));
     if(nq&&(String(nq.status||"").trim()||String(nq.texto||"").trim()))
@@ -9486,16 +9503,17 @@ async function abordagemCentral(){
         <button class="btn btg btsm" onclick="abDecidirUI('${esc(p.id)}',true)">&#10003; Autorizar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="abDecidirUI('${esc(p.id)}',false)">&#10007; Recusar</button></span></div>`).join("")}
     ${parados.length?`<div style="font-size:11px;font-weight:700;color:#B45309;margin-top:6px">&#9203; Autorizados sem proposta (5+ dias úteis)</div>
-      ${parados.map(p=>{const an=String(p.andamento||"").split("\n").map(s=>s.trim()).filter(Boolean);
+      ${parados.map(p=>{const an=String(p.andamento||"").split("\n").map(s=>s.trim()).filter(Boolean),r=abReserva(p,props)||{};
         return `<div class="linha-item"><span style="font-size:12px"><b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} · <b>${esc(p.solicitante)}</b> autorizado em ${brData(p.decidido_dt)} e a proposta ainda não entrou no sistema${
-          an.length?`<br><span style="color:#6B4FBF">&#9997;&#65039; justificativas de ${esc(p.solicitante)}:</span> <i>${esc(an.slice(-2).join(" · "))}</i>`
-          :" — <b>sem justificativa do assessor — cobre.</b>"}</span></div>`;}).join("")}`:""}
-    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Regra combinada: autorizou &rarr; 1ª comunicação no grupo de atendimento + proposta no sistema em até 5 dias úteis. Recusa sempre com motivo (o assessor lê no Minhas Tarefas).</div></div>`;
+          r.perdida?` — <b style="color:var(--red)">&#9940; RESERVA DE MERCADO PERDIDA</b> (5 dias úteis sem proposta nem anotação${p.anotado_dt?"; última anotação em "+brData(p.anotado_dt):""}) — o cliente está livre para outra abordagem.`
+          :` — <b style="color:#0E7C66">reserva mantida por anotação até ${r.fim?brData(r.fim.toISOString().slice(0,10)):""}</b>.`}${
+          an.length?`<br><span style="color:#6B4FBF">&#9997;&#65039; justificativas de ${esc(p.solicitante)}:</span> <i>${esc(an.slice(-2).join(" · "))}</i>`:""}</span></div>`;}).join("")}`:""}
+    <div style="font-size:10.5px;color:var(--gray);margin-top:4px">Regra combinada: autorizou &rarr; 1ª comunicação no grupo de atendimento + em até <b>5 dias úteis</b> a proposta no sistema OU uma anotação de andamento (cada anotação renova a reserva por mais 5 dias úteis). Sem nenhum dos dois, o assessor <b>perde a reserva de mercado</b> da abordagem. Recusa sempre com motivo (o assessor lê no Minhas Tarefas).</div></div>`;
 }
 async function abDecidirUI(id,aprovar){
   let motivo="";
   if(!aprovar){motivo=(prompt("Motivo da recusa (o assessor vai ler):")||"").trim();if(!motivo)return;}
-  else{const rec=prompt("Autorizar a abordagem — recado OPCIONAL para o assessor (Enter = só autorizar).\nEle terá 5 dias úteis para criar a proposta.");
+  else{const rec=prompt("Autorizar a abordagem — recado OPCIONAL para o assessor (Enter = só autorizar).\nEle terá 5 dias úteis para criar a proposta ou anotar o andamento — sem nada, perde a reserva de mercado.");
     if(rec===null)return;motivo=(rec||"").trim();}
   try{await DB.abDecidir(id,aprovar,motivo);}catch(e){toast("Erro: "+e.message,"erro");return;}
   toast(aprovar?"Abordagem autorizada — o assessor será avisado.":"Pedido recusado — o assessor verá o motivo.","ok");
@@ -9516,7 +9534,7 @@ function abDecisoesHtml(){
   return `<div class="painel" style="border-left:4px solid #6B4FBF">
     <div class="bloco-t" style="color:#6B4FBF">&#128587; Respostas dos seus pedidos de abordagem</div>
     ${E._abMeus.map(p=>`<div class="linha-item"><span style="font-size:12.5px">${p.status==="APROVADO"?"&#9989;":"&#128683;"} <b>${esc(p.cliente||p.id_cliente)}</b> · ${esc(p.operacao)} — ${p.status==="APROVADO"
-        ?`<b style="color:var(--green)">autorizado</b> por ${esc(p.decidido_por||"head")}${p.decidido_dt?" em "+brData(p.decidido_dt):""}${String(p.motivo||"").trim()?` · recado: <i>"${esc(p.motivo)}"</i>`:""}. Lembre: 1ª comunicação no grupo de atendimento do cliente + criar a proposta no sistema em até 5 dias úteis.`
+        ?`<b style="color:var(--green)">autorizado</b> por ${esc(p.decidido_por||"head")}${p.decidido_dt?" em "+brData(p.decidido_dt):""}${String(p.motivo||"").trim()?` · recado: <i>"${esc(p.motivo)}"</i>`:""}. Lembre: 1ª comunicação no grupo de atendimento + em até <b>5 dias úteis</b> a proposta no sistema OU uma anotação de andamento — sem nenhum dos dois, você <b>perde a reserva de mercado</b> da abordagem.`
         :`<b style="color:var(--red)">recusado</b> por ${esc(p.decidido_por||"head")}${String(p.motivo||"").trim()?" — motivo: <i>"+esc(p.motivo)+"</i>":""}`}</span>
       <span style="white-space:nowrap">${p.status==="APROVADO"?`<button class="btn bts btsm" onclick="abAnotarModal('${esc(p.id)}',true)">&#9997;&#65039; anotar (lan&#231;ar depois)</button> `:""}<button class="btn bts btsm" onclick="abVistoUI('${esc(p.id)}')">${p.status==="APROVADO"?"ok &#8594; &#128221; lan&#231;ar proposta":"ok, entendi"}</button></span></div>`).join("")}</div>`;
 }
@@ -9536,7 +9554,7 @@ async function abVistoUI(id){
     const me=E.perfil&&E.perfil.nome_sistema;
     ["pr-exec","pr-pediu"].forEach(i=>{const el=ge(i);
       if(el&&me&&[...el.options].some(o=>o.value===me))el.value=me;});
-    toast("Abordagem autorizada → lance a proposta (prazo: 5 dias úteis). Para deixar para depois, é só fechar o formulário.","ok");}
+    toast("Abordagem autorizada → lance a proposta (prazo: 5 dias úteis). Para deixar para depois, feche o formulário e anote o andamento — sem proposta nem anotação no prazo, a reserva de mercado se perde.","ok");}
 }
 // ✍️ anotações de andamento da abordagem autorizada (Bruna, 04/12/2026):
 // autorizado mas sem lançar a proposta na hora → o assessor justifica aqui
@@ -9549,7 +9567,7 @@ function abAnotarModal(id,daLista){
   const an=String(p.andamento||"").split("\n").map(s=>s.trim()).filter(Boolean);
   modal2("&#9997;&#65039; Andamento da abordagem autorizada",esc([p.cliente||p.id_cliente||"",p.operacao||""].filter(Boolean).join(" · ")),`
     ${an.length?`<div style="font-size:11.5px;background:var(--ice);border-radius:8px;padding:7px 9px;margin-bottom:7px"><b>Anotações anteriores:</b><br>${an.map(esc).join("<br>")}</div>`:""}
-    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">Ainda não vai lançar a proposta? Anote o que está acontecendo — a head lê a justificativa na Central do Dia. O prazo combinado de 5 dias úteis continua valendo.</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">Ainda não vai lançar a proposta? Anote o que está acontecendo — a head lê a justificativa na Central do Dia e <b>cada anotação renova a sua reserva de mercado por mais 5 dias úteis</b>. Sem proposta e sem anotação no prazo, a reserva se perde e o cliente fica livre para outra abordagem.</div>
     <textarea class="fta" id="ab-anota-tx" rows="3" placeholder="Ex.: falei no grupo hoje, sócio viaja e pediu retorno na segunda — proposta entra até lá"></textarea>
     <button class="btn btp btw" style="margin-top:8px" onclick="umaVez(abAnotarSalvar)">&#128190; Salvar anotação</button>`);
 }
@@ -9558,6 +9576,7 @@ async function abAnotarSalvar(){
   if(!tx){toast("Escreva a anotação.","erro");return;}
   try{await DB.abAnotar(p.id,tx);}catch(e){toast(e.message,"erro");return;}
   p.andamento=(p.andamento?p.andamento+"\n":"")+brData(hojeISO()).slice(0,5)+" — "+tx;
+  p.anotado_dt=hojeISO();
   if(p.id_cliente){
     const n={id_cliente:p.id_cliente,autor:E.perfil.nome_sistema,status:"✍️ Andamento da abordagem ("+(p.operacao||"")+")",texto:tx,criado:new Date().toISOString()};
     E._prosEquipe=E._prosEquipe||{};(E._prosEquipe[p.id_cliente]=E._prosEquipe[p.id_cliente]||[]).unshift(n);
