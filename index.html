@@ -3786,7 +3786,12 @@ function msImpedimento(e){const ent=+e.entrada_sem||0,pg=+e.pgfn_total||0;
   const v=r2(Math.max(r2(base),P.MSIMP_PISO));
   return{nome:"MS de impedimento",alerta:"verde",valor:v,pag:pag(v),
     mem:[["Base",ent>0?`entrada PGFN ${fmt(ent)} × 30%`:`faixas sobre o débito PGFN ${fmt(pg)}`],["Calculado",fmt(r2(base))],["Piso",fmt(P.MSIMP_PISO)]]};}
-function laudoC(e){const cap=+e.capag_capacidade||0,div=+e.capag_divida||0;
+function laudoC(e){
+  // CAPAG omissa na ficha (04/12/2026): sem classe não há como avaliar o laudo.
+  // O e===E._lev.v garante que a calculadora avulsa do Meu Comercial não é afetada.
+  if(typeof E!=="undefined"&&E._lev&&E._lev.x&&E._lev.x.x_capag_omissa==="Sim"&&e===E._lev.v)
+    return{nome:"Laudo CAPAG",alerta:"amarelo",msg:"CAPAG omissa — a empresa está com declarações em atraso; o laudo só pode ser avaliado depois de regularizar a omissão.",valor:null,mem:[["CAPAG","omissa (declarações em atraso)"]]};
+  const cap=+e.capag_capacidade||0,div=+e.capag_divida||0;
   const hoje=+e.desconto_hoje||0,cl=+e.desconto_laudo||0;const adicional=r2(cl-hoje);
   if(cap<=0||div<=0||adicional<=0)return{nome:"Laudo CAPAG",alerta:"vermelho",msg:"Confira capacidade, dívida e descontos — o desconto adicional precisa ser maior que zero.",valor:null,mem:[]};
   const indice=cap/div;const classe=indice>=2?"A":indice>=1?"B":indice>=.5?"C":"D";
@@ -3902,11 +3907,12 @@ function levFichaDef(v){
      {id:"entrada_sem",tipo:"num",r:"Entrada exigida na simulação disponível durante o impedimento (0 se não houver)",o:"Simulação do parcelamento convencional",so:()=>E._lev.x.x_imped==="Aplicado"},
      {id:"parcela_pgfn",tipo:"num",r:"Parcela dessa simulação",o:"Mesma tela",so:()=>E._lev.x.x_imped==="Aplicado"},
      {id:"n_parcelas_pgfn",tipo:"int",r:"Nº de parcelas dessa simulação",o:"Mesma tela",so:()=>E._lev.x.x_imped==="Aplicado"},
-     {id:"capag_capacidade",tipo:"num",r:"CAPAG — capacidade de pagamento em 60 meses",o:"Regularize, tela da CAPAG"},
-     {id:"capag_divida",tipo:"num",r:"CAPAG — valor total da dívida PGFN + RFB",o:"Mesma tela da CAPAG"},
+     {id:"x_capag_omissa",tipo:"chk",r:"CAPAG omissa — a empresa está com declarações em atraso e o Regularize não mostra a capacidade de pagamento; a classe só sai depois de entregar as declarações",o:"Regularize, tela da CAPAG"},
+     {id:"capag_capacidade",tipo:"num",r:"CAPAG — capacidade de pagamento em 60 meses",o:"Regularize, tela da CAPAG",so:levCapagVis},
+     {id:"capag_divida",tipo:"num",r:"CAPAG — valor total da dívida PGFN + RFB",o:"Mesma tela da CAPAG",so:levCapagVis},
      {tipo:"autoCapag"},
-     {id:"desconto_hoje",tipo:"num",r:"Desconto disponível hoje (0 se não houver)",o:"Simulação com a CAPAG atual"},
-     {id:"desconto_laudo",tipo:"num",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada"},
+     {id:"desconto_hoje",tipo:"num",r:"Desconto disponível hoje (0 se não houver)",o:"Simulação com a CAPAG atual",so:levCapagVis},
+     {id:"desconto_laudo",tipo:"num",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",so:levCapagVis},
      {id:"exec_fed",tipo:"int",r:"Nº de execuções fiscais federais",o:"PJe / sistemas dos tribunais"},
      {id:"exec_est",tipo:"int",r:"Nº de execuções estaduais",o:"e-SAJ / Projudi"},
      {id:"exec_mun",tipo:"int",r:"Nº de execuções municipais",o:"Sistema do município"},
@@ -3927,6 +3933,11 @@ function levParseBR(s){s=String(s||"").replace(/[R$\s]/g,"");if(!s)return 0;
 function levTotalRFB(){const v=E._lev.v;return ORC.r2((v.rfb_simples||0)+(v.rfb_demais||0)+(v.rfb_prev||0));}
 function levTotalGlobal(){const v=E._lev.v;return ORC.r2(levTotalRFB()+(v.pgfn_total||0)+(v.divida_estadual||0));}
 function levTemExec(){const v=E._lev.v;return ((v.exec_fed||0)+(v.exec_est||0)+(v.exec_mun||0))>0;}
+// ⚠ CAPAG omissa (Bruna, 04/12/2026): declarações em atraso → o Regularize não
+// mostra a CAPAG. O checkbox libera os 4 campos (não contam como pendência) e
+// o parecer/precificação explicam que a classe só sai após regularizar.
+function levCapagOmissa(){return !!(E._lev&&E._lev.x&&E._lev.x.x_capag_omissa==="Sim");}
+function levCapagVis(){return !levCapagOmissa();}
 function levPendentes(){
   if(!E._lev)return[];
   const its=levFichaDef(E._lev.variante).flatMap(s=>s.itens).filter(c=>["num","int","date","seg","txt"].includes(c.tipo)).filter(c=>!c.opc).filter(c=>!(c.so&&!c.so()));
@@ -4073,7 +4084,9 @@ function levChips(){
   const l=ORC.CALC.laudo(E._lev.v);
   const el1=ge("lev-chip-rfb");if(el1)el1.innerHTML=`Total Receita Federal (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalRFB())}</b>`;
   const el2=ge("lev-chip-glob");if(el2)el2.innerHTML=`Dívida global — Receita + PGFN + Estadual (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalGlobal())}</b>`;
-  const el3=ge("lev-chip-capag");if(el3)el3.innerHTML=`Índice e classe CAPAG (calculado): <b style="color:var(--navy)">${l.classe?l.indice.toFixed(2)+" — classe "+l.classe:"—"}</b>${l.chance?` · chance da reclassificação: <b style="color:var(--navy)">${l.chance}</b>`:""}`;
+  const el3=ge("lev-chip-capag");if(el3)el3.innerHTML=levCapagOmissa()
+    ?`CAPAG: <b style="color:#B45309">OMISSA — declarações em atraso</b>. A classe (A–D) e os descontos só saem depois de entregar as declarações pendentes; os campos de CAPAG ficam liberados e não contam como pendência.`
+    :`Índice e classe CAPAG (calculado): <b style="color:var(--navy)">${l.classe?l.indice.toFixed(2)+" — classe "+l.classe:"—"}</b>${l.chance?` · chance da reclassificação: <b style="color:var(--navy)">${l.chance}</b>`:""}`;
   const el4=ge("lev-chip-mig");if(el4){const s=levSim(),B=t=>`<b style="color:var(--navy);font-family:'DM Mono',monospace">${t}</b>`;
     el4.innerHTML=!s?"Simulação da transação na migração: preencha as dívidas da Receita na seção 2."
     :s.semPorte?"Simulação da transação na migração: responda o <b>porte</b> acima para eu calcular."
@@ -4155,6 +4168,8 @@ function levDesenhaFicha(){
             <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levFutDel('${c.id}',${i})">×</button></div>`).join("")}
           <button type="button" class="btn bts btsm" onclick="levFutAdd('${c.id}')">+ adicionar linha</button>
           <div style="font-size:10.5px;color:var(--gray);margin-top:3px">${esc(c.o)}</div></div>`;}
+      if(c.tipo==="chk")return `<div style="grid-column:1/-1"><label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;cursor:pointer;background:#FBF3E4;border:1px solid #EBD5A8;border-radius:8px;padding:7px 9px">
+        <input type="checkbox" style="margin-top:2px;flex:none" ${E._lev.x[c.id]==="Sim"?"checked":""} onchange="levSeg('${c.id}',this.checked?'Sim':'')"><span><b>${esc(c.r)}</b>${c.o?`<br><span style="font-size:10.5px;color:var(--gray);font-weight:400">Onde conferir: ${esc(c.o)}</span>`:""}</span></label></div>`;
       if(c.tipo==="seg")return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${rot(c)}</div>
         <div style="display:flex;gap:5px">${c.ops.map(o=>`<button type="button" class="btn btsm ${E._lev.x[c.id]===o?"btp":"bts"}" style="flex:1" onclick="levSeg('${c.id}','${o}')">${o}</button>`).join("")}</div></div>`;
       if(c.tipo==="txt")return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${rot(c)}</div>
@@ -4281,7 +4296,8 @@ function levParecerHTML(paraWord){
     ${h4("Impedimento de transacionar")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Situação",x.x_imped||"—")}${li("Tese da notificação na 3ª parcela",x.x_tese3||"—")}${(x.x_imped==="Aplicado"||(x.imped_queda||"").trim())?li("Data de queda do impedimento",x.imped_queda?brData(x.imped_queda):"—"):""}${(x.x_imped==="Aplicado"||v.parcela_pgfn!=null)?li("Simulação disponível durante o impedimento",v.parcela_pgfn!=null?`entrada ${F(v.entrada_sem??0)} + ${v.n_parcelas_pgfn||"—"}x de ${F(v.parcela_pgfn)}`:"—"):""}</table>
     ${h4("CAPAG")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Capacidade de pagamento (60 meses)",F(v.capag_capacidade??null))}${li("Dívida considerada",F(v.capag_divida??null))}${l.classe?li("Índice / classe",l.indice.toFixed(2)+" — classe "+l.classe):""}${li("Desconto disponível hoje",F(v.desconto_hoje??null))}${li("Desconto projetado c/ reclassificação",F(v.desconto_laudo??null))}</table>
+    ${x.x_capag_omissa==="Sim"?`<p style="font-size:13px;background:#FBF3E4;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ CAPAG omissa:</b> a empresa está com declarações em atraso e o Regularize não exibe a capacidade de pagamento. A classe (A–D) e os descontos possíveis só poderão ser apurados depois da entrega das declarações pendentes — a regularização da omissão antecede essa análise.</p>`
+    :`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Capacidade de pagamento (60 meses)",F(v.capag_capacidade??null))}${li("Dívida considerada",F(v.capag_divida??null))}${l.classe?li("Índice / classe",l.indice.toFixed(2)+" — classe "+l.classe):""}${li("Desconto disponível hoje",F(v.desconto_hoje??null))}${li("Desconto projetado c/ reclassificação",F(v.desconto_laudo??null))}</table>`}
     ${h4("Execuções fiscais")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Federais / Estaduais / Municipais",(v.exec_fed??"—")+" · "+(v.exec_est??"—")+" · "+(v.exec_mun??"—"))}</table>
     ${!levTemExec()&&v.exec_fed!=null&&v.exec_est!=null&&v.exec_mun!=null?`<p style="font-size:13px">Sem execuções fiscais em andamento.</p>`:`
@@ -4345,6 +4361,7 @@ function levDadosHTML(d,paraWord){
         let val=null;
         if(it.tipo==="num"||it.tipo==="int"){if(v[it.id]!=null)val=it.tipo==="int"?String(Math.round(v[it.id])):F(v[it.id]);}
         else if(it.tipo==="date"){if((x[it.id]||"").trim())val=brData(x[it.id]);}
+        else if(it.tipo==="chk"){if(x[it.id]==="Sim")val="Sim";}
         else if(it.tipo==="seg"||it.tipo==="txt"){if((x[it.id]||"").trim())val=esc(x[it.id]).replace(/\n/g,"<br>");}
         else if(it.tipo==="rep"){const rows=(l[it.g||it.id]||[]).filter(r2=>r2.mod||r2.total!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
