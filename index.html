@@ -12229,9 +12229,21 @@ async function biAvisoCentral(){
   let l=[];try{l=await DB.hubspotLog();}catch(e){el.innerHTML="";return;}
   const corte=new Date();corte.setDate(corte.getDate()-7);
   const eu=loginDe(E.perfil.nome_sistema);
-  const biN=(l||[]).filter(x=>x.acao==="BI_NOVO"&&new Date(x.criado_em)>=corte)
+  let biN=(l||[]).filter(x=>x.acao==="BI_NOVO"&&new Date(x.criado_em)>=corte)
     .map(x=>({x,hd:(String(x.detalhe||"").match(/head sugerida:\s*(\S+)/)||[])[1]||""}))
     .filter(o=>!o.hd||loginDe(o.hd)===eu);
+  // ✅ reconfere contra o cadastro (caso da Duda, 07/12): já existe → some
+  if(biN.length){
+    let cls2=E._clsTodos;if(!cls2||!cls2.length){try{cls2=await DB.clientes("");}catch(e){cls2=[];}}
+    const dset=new Set(),nomes2=[];
+    (cls2||[]).forEach(c=>{const d2=String(c.cnpj_cpf||"").replace(/\D/g,"");if(d2)dset.add(d2);
+      nomes2.push(semAc(String(c.nome||"").toUpperCase()));});
+    biN=biN.filter(o=>{const m2=String(o.x.detalhe||"").match(/CNPJ\/CPF\s*([\d.\/\-]+)/);
+      const dd=m2?m2[1].replace(/\D/g,""):"";
+      if(dd&&dset.has(dd))return false;
+      const nm=semAc(String(o.x.nome||"").toUpperCase());
+      return !(nm.length>8&&nomes2.some(n2=>n2.includes(nm.slice(0,Math.min(nm.length,24)))));});
+  }
   if(!biN.length){el.innerHTML="";return;}
   el.innerHTML=`<div class="painel" style="border-left:4px solid #1F4E79;background:#F4F9FC">
     <div class="bloco-t" style="color:#1F4E79">&#128229; Duplo check — ${biN.length} novo(s) no B.I. ainda SEM cadastro (sua carteira sugerida)</div>
@@ -12251,6 +12263,21 @@ async function hsRoboCentral(){
   const exist=sem.filter(x=>x.acao==="JA_EXISTE");
   const erros=sem.filter(x=>x.acao==="ERRO");
   const biN=sem.filter(x=>x.acao==="BI_NOVO");
+  // ✅ RECONFERE (caso da Duda, 07/12/2026): o log guarda 7 dias, mas se o
+  // cliente JÁ FOI cadastrado depois do aviso (por CNPJ/CPF ou nome), a linha
+  // some daqui na hora — "esses todos têm tarefa" nunca mais
+  if(biN.length){
+    let cls2=E._clsTodos;if(!cls2||!cls2.length){try{cls2=await DB.clientes("");}catch(e){cls2=[];}}
+    const dset=new Set(),nomes2=[];
+    (cls2||[]).forEach(c=>{const d2=String(c.cnpj_cpf||"").replace(/\D/g,"");if(d2)dset.add(d2);
+      nomes2.push(semAc(String(c.nome||"").toUpperCase()));});
+    const jaTem=x=>{const m2=String(x.detalhe||"").match(/CNPJ\/CPF\s*([\d.\/\-]+)/);
+      const dd=m2?m2[1].replace(/\D/g,""):"";
+      if(dd&&dset.has(dd))return true;
+      const nm=semAc(String(x.nome||"").toUpperCase());
+      return nm.length>8&&nomes2.some(n2=>n2.includes(nm.slice(0,Math.min(nm.length,24))));};
+    for(let i2=biN.length-1;i2>=0;i2--)if(jaTem(biN[i2]))biN.splice(i2,1);
+  }
   const dtRod=rodada?new Date(rodada.criado_em):null;
   const rodHoje=dtRod&&dtRod.toISOString().slice(0,10)===hojeISO();
   const fmtDH=d=>`${brData(d.toISOString().slice(0,10))} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
