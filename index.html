@@ -3892,6 +3892,35 @@ function levVarianteDe(t,c){
   if(cli&&String(cli.situacao||"").toUpperCase()==="PROSPECCAO")return "SEM";
   return "COM";}
 const levVarianteRot=v=>v==="COM"?"cliente oficial — versão completa":"prospecção — versão reduzida";
+// 📇 DO CADASTRO (Danielly, 07/12/2026): o checklist antigo mostrava regime,
+// porte, município, TAX, resumo da venda… A ficha nova só pedia o que o
+// assessor levanta — e a head tinha que abrir o cadastro para conferir.
+// Agora o retrato do cadastro entra na ficha (topo), no parecer de trabalho,
+// no Levantamento Interno e vai para a IA (chave "cad" do jsonb).
+function levCadSnapshot(c,t){c=c||{};t=t||{};
+  const s=k=>String(c[k]??"").trim();
+  return{nome:s("nome")||t.cliente||"",cnpj:s("cnpj_cpf")||t.cnpj_cpf||"",situacao:s("situacao"),regime:s("regime"),porte:s("porte"),
+    municipio:s("municipio"),uf:s("uf").toUpperCase(),capag:s("capag"),e_cac:s("e_cac"),vertical:s("vertical"),
+    franqueado:s("franqueado"),contrato:s("contrato"),status_pe:s("status_pe"),status_pi:s("status_pi"),
+    tax_status:s("tax_status"),tax_solicitante:s("tax_solicitante"),tax_dt:s("tax_status_dt"),contador:s("contador_parceiro"),
+    socio:s("nome_socio"),data_inicio:s("data_inicio"),head:s("head")||t.advogada||"",
+    resumo_venda:s("resumo_da_venda"),estrategia:s("estrategia"),exito_pct:s("exito_pct"),
+    debito_receita:s("debito_receita"),debito_procuradoria:s("debito_procuradoria"),em:new Date().toISOString().slice(0,10)};}
+const levCadTemTax=cad=>!!(cad&&(/RECUPERE|TAX/i.test(cad.vertical||"")||(cad.tax_status||"").trim()));
+// linhas do retrato: [rótulo, valor, faltou?]
+function levCadLinhas(cad){cad=cad||{};const falta="— definir no cadastro";
+  const L=[["Situação",cad.situacao||falta,!cad.situacao],["Regime tributário",cad.regime||falta,!cad.regime],["Porte",cad.porte||falta,!cad.porte],
+    ["Município/UF",[cad.municipio,cad.uf].filter(Boolean).join("/")||falta,!(cad.municipio||cad.uf)],["CAPAG (cadastro)",cad.capag||"—",false],["e-CAC",cad.e_cac||falta,!cad.e_cac],
+    ["Verticais / contratos",cad.vertical||falta,!cad.vertical],
+    ["TAX (recuperação de créditos)",levCadTemTax(cad)?("contratada"+(cad.tax_status?" · esteira: "+cad.tax_status:"")+(cad.tax_solicitante?" · solicitante: "+cad.tax_solicitante:"")+(cad.tax_dt?" · "+brData(cad.tax_dt):"")):"não consta no cadastro",false],
+    ["Franqueado",cad.franqueado||"não (carteira Villela)",false],["Contrato",cad.contrato||"—",false],["Status PE / PI",[cad.status_pe,cad.status_pi].filter(Boolean).join(" / ")||"—",false],
+    ["Sócio",cad.socio||"—",false],["Contador parceiro",cad.contador||"—",false],["Head",cad.head||"—",false],["Início",cad.data_inicio||"—",false],
+    ["Resumo da venda",cad.resumo_venda||"—",false],["Estratégia (cadastro)",cad.estrategia||"—",false]];
+  return L;}
+function levCadHTML(cad,paraWord,compacto){
+  const cG=paraWord?"#607D8B":"var(--gray)",cB=paraWord?"#CBE0EA":"var(--border)",cA=paraWord?"#B07412":"var(--amber)";
+  const rows=levCadLinhas(cad).filter(r=>!compacto||r[1]!=="—");
+  return `<table style="width:100%;border-collapse:collapse;font-size:12px">${rows.map(r=>`<tr><td style="color:${cG};padding:2px 10px 2px 0;border-bottom:1px dashed ${cB};white-space:nowrap;vertical-align:top">${esc(r[0])}</td><td style="padding:2px 0;border-bottom:1px dashed ${cB}${r[2]?";color:"+cA+";font-weight:700":""}">${esc(r[1])}</td></tr>`).join("")}</table>`;}
 // campos da ficha, seção a seção (espelha o checklist/modelo oficial; v = COM/SEM)
 function levFichaDef(v){
   return[
@@ -3955,8 +3984,12 @@ function levFichaDef(v){
      {id:"entrada_com",tipo:"num",r:"Cenário intermediário (com a Villela): entrada na melhor negociação de hoje",o:"Levantamento"},
      {id:"x_porte_sim",tipo:"seg",r:"Porte para a simulação da transação (ME/EPP: até 145x e desconto até 70% · Demais: até 120x e 65%)",ops:["ME/EPP","Demais"]},
      {tipo:"autoMig"},
-     {id:"fut_sim",tipo:"fut",r:"Cenário futuro — simulação final (o que a estratégia busca)",o:"Uma linha por item: diga o que é, em quantas x (se for parcela) e o valor — o parecer monta a tabela sozinho"},
-     {id:"x_futuro",tipo:"txt",r:"Observações do cenário futuro (opcional — o que não couber nas linhas acima)",o:"Comparar com o cenário atual e o intermediário"},
+     // Renegociação (Bruna, 07/12/2026): negociação ATIVA na PGFN que dá para
+     // renegociar nos moldes de hoje (PGDAU / TIS / pequeno valor)
+     {id:"reneg",tipo:"reneg",r:"Renegociação de negociação ativa na PGFN (opcional)",o:"Escolha a negociação lançada na seção 3 e descreva os novos moldes — o parecer mostra o antes e o depois"},
+     {id:"x_reneg_papel",tipo:"seg",r:"Essa renegociação é o cenário final ou um passo intermediário?",ops:LEV_RENEG_PAPEIS,so:()=>levRenegUteis().length>0},
+     {id:"fut_sim",tipo:"fut",r:"Cenário futuro — simulação final (o que a estratégia busca)",o:"Uma linha por item: diga o que é, em quantas x (se for parcela) e o valor — o parecer monta a tabela sozinho",so:()=>!levRenegFinal()},
+     {id:"x_futuro",tipo:"txt",r:"Observações do cenário futuro (opcional — o que não couber nas linhas acima)",o:"Comparar com o cenário atual e o intermediário",so:()=>!levRenegFinal()},
      {id:"x_estrategia",tipo:"txt",r:"Análise e estratégia recomendada (entra no parecer do jeito que você escrever)",o:"Parte sua — o resto o sistema monta"}]}];}
 function levParseBR(s){s=String(s||"").replace(/[R$\s]/g,"");if(!s)return 0;
   if(s.includes(","))s=s.replace(/\./g,"").replace(",",".");
@@ -3976,7 +4009,7 @@ function levPendentes(){
   return its.filter(c=>{
     // ficha antiga: CPEN com data preenchida vale como "Sim" sem exigir o botão
     if(c.id==="x_cpen"&&!E._lev.x.x_cpen&&String(E._lev.x.cpen||"").trim())return false;
-    if(c.id==="x_futuro")return !((E._lev.x.x_futuro||"").trim()||(E._lev.l.fut_sim||[]).some(r=>r.v!=null));
+    if(c.id==="x_futuro")return !(levRenegFinal()||(E._lev.x.x_futuro||"").trim()||(E._lev.l.fut_sim||[]).some(r=>r.v!=null));
     return c.tipo==="seg"?!E._lev.x[c.id]:(c.tipo==="txt"||c.tipo==="date")?!(E._lev.x[c.id]||"").trim():E._lev.v[c.id]==null;});}
 function levFaltas(){return E._lev?levPendentes().length:999;}
 function levBoxHTML(t){
@@ -4004,7 +4037,7 @@ async function levCarregar(t){
   const mb=ge("lev-modelo");if(mb){mb.innerHTML=`<span>&#128229; <b>Modelo do relatório</b> (${levVarianteRot(variante)}):</span>
       <button class="btn bts btsm" onclick="baixarModelo('${variante}','docx')">&#128196; Word em branco</button>
       <button class="btn bts btsm" onclick="baixarModelo('${variante}','pdf')">PDF</button>`;}
-  E._lev={tarefa:t.id_tarefa,variante,docsEm:d.docs_em||null,
+  E._lev={tarefa:t.id_tarefa,variante,docsEm:d.docs_em||null,cad:levCadSnapshot(cliV,t),
     v:d.v||{},x:d.x||{},l:Object.assign({parc_rfb:[],neg_pgfn:[]},d.l||{}),sel:d.sel||[],
     doc:d.doc||null,vc:d.vc||null,aj:d.aj||{},
     legadoOk:legN>=chkItens(t.operacao).length&&legN>0,
@@ -4030,7 +4063,7 @@ async function levSalvaFlush(){
   if(!E._lev||!E._lev.dirty)return;
   const L=E._lev;
   try{await DB.levantamentoSalvar(L.tarefa,{v:L.v,x:L.x,l:L.l,sel:L.sel,doc:L.doc||null,vc:L.vc||null,aj:L.aj||{},
-    variante:L.variante||null,docs_em:L.docsEm||null});}
+    variante:L.variante||null,docs_em:L.docsEm||null,cad:L.cad||null});}
   catch(e){const st=ge("lev-status");if(st)st.textContent="⚠ erro ao salvar";toast("Erro ao salvar o levantamento: "+e.message,"erro");return;}
   L.dirty=false;L.salvoEm=new Date().toISOString();L.autor=E.perfil.nome_sistema;
   const st=ge("lev-status");if(st)st.textContent="salvo ✓ "+new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
@@ -4119,6 +4152,28 @@ function levCdaAdd(){if(!E._lev.l.cdas)E._lev.l.cdas=[];E._lev.l.cdas.push({n:""
 function levCdaDel(i){E._lev.l.cdas.splice(i,1);levSalvaAgenda();levDesenhaFicha();}
 function levCdaRows(){return ((E._lev||{}).l||{}).cdas||[];}
 const levCdaUteis=()=>levCdaRows().filter(r=>String(r.n||"").trim()||r.v!=null);
+// Renegociação de negociação ativa na PGFN (Bruna, 07/12/2026):
+// l.reneg = [{neg: índice em l.neg_pgfn, modelo, desconto, entrada, n, parcela, prazo_dt, obs}]
+const LEV_RENEG_MODELOS=["Transação PGDAU (entrada 6%)","TIS escalonado","Transação de pequeno valor"];
+const LEV_RENEG_PAPEIS=["Cenário final","Intermediária — há negociação melhor depois"];
+function levRenegRows(){return ((E._lev||{}).l||{}).reneg||[];}
+const levRenegUteis=()=>levRenegRows().filter(r=>r.neg!=null&&r.neg!==""&&(E._lev.l.neg_pgfn||[])[+r.neg]);
+function levRenegFinal(){const x=(E._lev||{}).x||{};return levRenegUteis().length>0&&x.x_reneg_papel==="Cenário final";}
+function levRenegNeg(r){return ((E._lev||{}).l||{}).neg_pgfn?.[+r.neg]||null;}
+const levRenegRotNeg=n=>n?`${n.mod||"negociação"} · ${ORC.fmt(n.total)}${n.parcela!=null?" · parcela "+ORC.fmt(n.parcela):""}${n.sit?" · "+n.sit:""}`:"—";
+function levRenegSet(i,c,v,el){const row=E._lev.l.reneg[i];
+  if(["desconto","entrada","parcela"].includes(c)){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row[c]=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
+  else if(c==="n"){row.n=String(v).trim()===""?null:parseInt(String(v).replace(/\D/g,""),10)||null;}
+  else row[c]=v;
+  levSalvaAgenda();levResumoCard();if(c==="neg"||c==="modelo")levDesenhaFicha();}
+function levRenegAdd(){if(!E._lev.l.reneg)E._lev.l.reneg=[];E._lev.l.reneg.push({neg:"",modelo:"",desconto:null,entrada:null,n:null,parcela:null,prazo_dt:"",obs:""});levSalvaAgenda();levDesenhaFicha();}
+function levRenegDel(i){E._lev.l.reneg.splice(i,1);levSalvaAgenda();levDesenhaFicha();}
+// frase dos novos moldes (parecer, 📋 Dados, cenários)
+function levRenegMoldes(r){const F=ORC.fmt,p=[];
+  if(r.modelo)p.push(r.modelo);if(r.desconto!=null)p.push("desconto de "+F(r.desconto));if(r.entrada!=null)p.push("entrada de "+F(r.entrada));
+  if(r.n!=null||r.parcela!=null)p.push((r.n!=null?r.n+"x":"parcelas")+(r.parcela!=null?" de "+F(r.parcela):""));
+  if((r.prazo_dt||"").trim())p.push("adesão até "+brData(r.prazo_dt));if((r.obs||"").trim())p.push(r.obs.trim());
+  return p.join(" · ")||"— moldes a definir —";}
 const LEV_FUT_SEED=()=>[{t:"Valor da dívida",n:"",v:null},{t:"Desconto",n:"",v:null},{t:"Entrada",n:"",v:null},{t:"Parcelas 1ª a 12ª",n:"12x",v:null},{t:"Parcelas 13ª em diante",n:"",v:null}];
 function levFutSet(g,i,c,v,el){const row=E._lev.l[g][i];
   if(c==="v"){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row.v=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
@@ -4187,6 +4242,8 @@ function levDesenhaFicha(){
   const rot=c=>`${pendSet.has(c.id)?'<span style="color:#D68910">● </span>':""}${esc(c.r)}`;
   box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">Preencha <b>uma vez</b> — o parecer e a precificação saem daqui. Campo preenchido = item do checklist cumprido. O que não se aplica: 0 ou "N/A".</div>`+
   (pend.length?`<div style="font-size:12px;background:#FBF3E4;color:#9A6A0B;border:1px solid #EBD5A8;border-radius:9px;padding:8px 12px;margin-bottom:10px"><b>⚠ Faltam ${pend.length} campo(s)</b> — estão marcados com ● abaixo: ${pend.map(c=>esc(corta(c.r))).join(" · ")}</div>`:"")+
+  `<details class="painel" style="margin-bottom:10px" ${levCadLinhas(E._lev.cad).some(r=>r[2])?"open":""}><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--navy)">&#128199; Do cadastro do cliente <span style="font-weight:400;color:var(--gray);font-size:11px">— preenchido sozinho; regime, porte, TAX, franqueado e resumo da venda. Errado ou faltando? corrija no cadastro (lápis no cartão) e reabra a ficha.</span></summary>
+    <div style="margin-top:6px">${levCadHTML(E._lev.cad,false,true)}</div></details>`+
   levFichaDef(E._lev.variante).map(s=>`<div class="painel" style="margin-bottom:10px"><div class="bloco-t">${esc(s.t)}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${
     s.itens.map(c=>{
@@ -4202,6 +4259,25 @@ function levDesenhaFicha(){
           ${rows.length?"":`<div style="font-size:11px;color:var(--gray);margin:2px 0 5px">Nenhum — se não houver, deixe vazio mesmo.</div>`}
           <button type="button" class="btn bts btsm" onclick="levRepAdd('${c.id}')">+ adicionar</button>
           <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Onde achar: ${esc(c.o)}</div></div>`;}
+      if(c.tipo==="reneg"){const rows=levRenegRows(),negs=E._lev.l.neg_pgfn||[];
+        const negsOk=negs.filter(n=>n.mod||n.total!=null);
+        return `<div style="grid-column:1/-1;background:#F0F6F9;border-radius:10px;padding:9px 11px"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${esc(c.r)}</div>
+          ${!negsOk.length?`<div style="font-size:11px;color:var(--gray);margin:2px 0 5px">Só aparece o que foi lançado em "Negociações/parcelamentos ATIVOS na PGFN" (seção 3) — lance lá primeiro.</div>`:""}
+          ${rows.map((row,i)=>`<div class="painel" style="margin:0 0 8px;padding:9px 11px;background:white">
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px">
+              <div style="grid-column:1/-1"><div style="font-size:11px;font-weight:700;margin-bottom:2px">Negociação atual (da seção 3)</div>
+                <select class="fsel" style="margin:0;width:100%" onchange="levRenegSet(${i},'neg',this.value)"><option value="">— escolher —</option>${negs.map((n,j)=>(n.mod||n.total!=null)?`<option value="${j}" ${String(row.neg)===String(j)?"selected":""}>${esc(levRenegRotNeg(n))}</option>`:"").join("")}</select></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Novo modelo</div>
+                <select class="fsel" style="margin:0;width:100%" onchange="levRenegSet(${i},'modelo',this.value)"><option value="">— escolher —</option>${LEV_RENEG_MODELOS.map(m=>`<option ${row.modelo===m?"selected":""}>${m}</option>`).join("")}</select></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Desconto (R$)</div><input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.desconto!=null?F(row.desconto):""}" oninput="levRenegSet(${i},'desconto',this.value,this)"></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Entrada (R$)</div><input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.entrada!=null?F(row.entrada):""}" oninput="levRenegSet(${i},'entrada',this.value,this)"></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Quantidade de parcelas</div><input class="fi" style="margin:0" inputmode="numeric" placeholder="ex.: 60" value="${row.n!=null?row.n:""}" oninput="levRenegSet(${i},'n',this.value)"></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Valor da parcela (R$)</div><input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.parcela!=null?F(row.parcela):""}" oninput="levRenegSet(${i},'parcela',this.value,this)"></div>
+              <div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Prazo de adesão</div><input type="date" class="fi" style="margin:0" value="${esc(row.prazo_dt||"")}" onchange="levRenegSet(${i},'prazo_dt',this.value)"></div>
+              <div style="grid-column:1/-1"><div style="font-size:11px;font-weight:700;margin-bottom:2px">Observação (ex.: por que esse modelo, condição da CAPAG)</div><input class="fi" style="margin:0" value="${esc(row.obs||"")}" oninput="levRenegSet(${i},'obs',this.value)"></div></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;flex-wrap:wrap"><span style="font-size:11px;color:var(--gray)">${levRenegNeg(row)?"Será renegociada nos moldes: <b>"+esc(levRenegMoldes(row))+"</b>":"escolha a negociação"}</span><button type="button" class="btn btr btsm" style="padding:4px 9px" onclick="levRenegDel(${i})">× remover</button></div></div>`).join("")}
+          <button type="button" class="btn bts btsm" onclick="levRenegAdd()" ${negsOk.length?"":"disabled"}>+ renegociar uma negociação</button>
+          <div style="font-size:10.5px;color:var(--gray);margin-top:3px">${esc(c.o)}</div></div>`;}
       if(c.tipo==="cda"){const rows=levCdaRows();
         const gcols="minmax(150px,1.4fr) minmax(100px,1fr) minmax(130px,1.1fr) minmax(120px,1.3fr) 30px";
         return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${esc(c.r)}</div>
@@ -4339,7 +4415,8 @@ function levParecerHTML(paraWord){
       <div style="font-size:9pt">${esc(cli.nome)}${cli.mun?" · "+esc(cli.mun):""}</div>
       <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj)} · ${L.variante==="COM"?"cliente com contrato ativo":"prospecção"} · gerado em ${hoje} por ${esc(E.perfil.nome_sistema)}</div></td></tr></table>
     ${h3("1. Dados cadastrais")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${cli.regime?li("Regime tributário",esc(cli.regime)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${li("Regime tributário",cli.regime?esc(cli.regime):'<b style="color:#B07412">— não consta no cadastro —</b>')}${(L.cad&&L.cad.porte)?li("Porte",esc(L.cad.porte)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${(L.cad&&L.cad.vertical)?li("Verticais / contratos",esc(L.cad.vertical)):""}${levCadTemTax(L.cad)?li("TAX (recuperação de créditos)","contratada"+(L.cad.tax_status?" · esteira: "+esc(L.cad.tax_status):"")):""}${(L.cad&&L.cad.franqueado)?li("Franqueado",esc(L.cad.franqueado)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
+    ${(L.cad&&(L.cad.resumo_venda||L.cad.estrategia||L.cad.status_pe))?`<p style="font-size:12px;background:#F0F6F9;border-left:4px solid #447F98;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#447F98">Contexto comercial (uso interno — não vai para o cliente):</b> ${L.cad.resumo_venda?"<b>Resumo da venda:</b> "+esc(L.cad.resumo_venda)+" ":""}${L.cad.status_pe?"<b>PE:</b> "+esc(L.cad.status_pe)+(L.cad.status_pi?" · <b>PI:</b> "+esc(L.cad.status_pi):"")+". ":""}${L.cad.estrategia?"<b>Estratégia (cadastro):</b> "+esc(L.cad.estrategia):""}</p>`:""}
     ${h3("2. Receita Federal")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Simples Nacional",F(v.rfb_simples??null))}${(v.rfb_simples_j!=null||v.rfb_simples_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_simples_j??0)+" · "+F(v.rfb_simples_m??0)):""}${li("Demais débitos (PIS, COFINS, IRPJ, CSLL…)",F(v.rfb_demais??null))}${(v.rfb_demais_j!=null||v.rfb_demais_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_demais_j??0)+" · "+F(v.rfb_demais_m??0)):""}${li("Previdenciário",F(v.rfb_prev??null))}${(v.rfb_prev_j!=null||v.rfb_prev_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_prev_j??0)+" · "+F(v.rfb_prev_m??0)):""}${li("<b>Total em conta corrente — RFB</b>","<b>"+F(levTotalRFB())+"</b>")}</table>
     ${x.x_omissoes==="Sim"?`<p style="font-size:13px;background:#FDEBEA;border-left:4px solid #C0392B;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#C0392B">⚠ Omissões de declaração:</b> ${(x.x_omissoes_det||"").trim()?esc(x.x_omissoes_det):"— pendente detalhar —"}. Enquanto houver omissão, a Receita trava a regularização — a entrega dessas declarações antecede a negociação.</p>`:x.x_omissoes==="Não"?`<p style="font-size:12px;color:#607D8B">Sem omissões de declaração na Receita.</p>`:""}
@@ -4389,11 +4466,16 @@ function levParecerHTML(paraWord){
         ${li("&nbsp;&nbsp;↳ 37ª a 60ª","≈ "+F(s.m2f.t4)+"/mês")}
         ${s.temNP&&s.m2f.t5?li("&nbsp;&nbsp;↳ 61ª a "+s.prazoNP+"ª","≈ "+F(s.m2f.t5)+"/mês"):""}`:li("TIS escalonado","não se aplica — dívida RFB + PGFN de "+F(s.fedTotal)+", abaixo de R$ 1 milhão")}</table>
       ${s.temJM?"":`<p style="color:#607D8B;font-size:12px">Juros e multa não informados no levantamento — o desconto acima considera apenas os encargos da inscrição.</p>`}`;})()}
+    ${(()=>{const rs=levRenegUteis();if(!rs.length)return "";
+      return h4("Renegociação das negociações ativas na PGFN"+(x.x_reneg_papel?" — "+esc(x.x_reneg_papel.toLowerCase()):""))+
+        `<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${["Negociação atual","Será renegociada nos seguintes moldes"].map(c=>`<th style="text-align:left;font-size:10px;color:#607D8B;padding:3px 6px 3px 0">${c}</th>`).join("")}</tr>${
+          rs.map(r=>`<tr><td style="padding:4px 8px 4px 0;border-bottom:1px dashed #CBE0EA;vertical-align:top;width:42%">${esc(levRenegRotNeg(levRenegNeg(r)))}</td><td style="padding:4px 0;border-bottom:1px dashed #CBE0EA;vertical-align:top"><b style="color:#1E8449">${esc(levRenegMoldes(r))}</b></td></tr>`).join("")}</table>`;})()}
     ${h4("Três cenários")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Atual (sem a Villela — convencional)",v.parcela_pgfn!=null?`entrada ${F(v.entrada_sem??0)} + ${v.n_parcelas_pgfn||"—"}x de ${F(v.parcela_pgfn)}`:"—")}${li("Intermediário (com a Villela — hoje)",v.entrada_com!=null?"entrada "+F(v.entrada_com):"—")}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Atual (sem a Villela — convencional)",v.parcela_pgfn!=null?`entrada ${F(v.entrada_sem??0)} + ${v.n_parcelas_pgfn||"—"}x de ${F(v.parcela_pgfn)}`:"—")}${li("Intermediário (com a Villela — hoje)",(levRenegUteis().length&&!levRenegFinal())?"renegociação: "+esc(levRenegUteis().map(levRenegMoldes).join(" | "))+(v.entrada_com!=null?" · entrada "+F(v.entrada_com):""):(v.entrada_com!=null?"entrada "+F(v.entrada_com):"—"))}</table>
     ${h4("Cenário futuro — o que a estratégia busca")}
-    ${futRows.length?`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${futRows.map(r=>li(esc(r.t||"—"),(String(r.n||"").trim()?esc(r.n)+" de ":"")+F(r.v))).join("")}</table>`:""}
-    ${(x.x_futuro||"").trim()?tx("x_futuro"):(futRows.length?"":tx("x_futuro"))}
+    ${levRenegFinal()?`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${levRenegUteis().map(r=>li("Renegociação de "+esc((levRenegNeg(r)||{}).mod||"negociação ativa"),esc(levRenegMoldes(r)))).join("")}</table><p style="font-size:12px;color:#607D8B">O cenário final é a renegociação acima da negociação já ativa na PGFN.</p>`:""}
+    ${!levRenegFinal()&&futRows.length?`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${futRows.map(r=>li(esc(r.t||"—"),(String(r.n||"").trim()?esc(r.n)+" de ":"")+F(r.v))).join("")}</table>`:""}
+    ${levRenegFinal()?"":((x.x_futuro||"").trim()?tx("x_futuro"):(futRows.length?"":tx("x_futuro")))}
     ${h4("Análise e recomendação")}${tx("x_estrategia")}
     ${h3("5. Investimento")}
     ${(o&&o.blocos.some(b=>b.alerta!=="vermelho"))||levPrfOn()?`<p style="font-size:13px">${esc(levTextoProposta()).replace(/\n/g,"<br>")}</p>`:`<p style="color:#607D8B;font-size:12px">— marque os produtos na aba Precificação e as condições entram aqui sozinhas —</p>`}
@@ -4423,6 +4505,9 @@ function levDadosHTML(d,paraWord){
   const linha=(r,val)=>`<tr><td style="color:${cG};padding:3px 10px 3px 0;border-bottom:1px dashed ${cB};font-size:12.5px">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed ${cB};font-family:'DM Mono',Consolas,monospace;font-size:12.5px">${val}</td></tr>`;
   let h="";
   try{
+    // retrato do cadastro (gravado na ficha; ficha antiga sem "cad": tenta o cadastro carregado)
+    const cad=d.cad||(E._lev&&E._lev.cad)||null;
+    if(cad)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Do cadastro do cliente</div>`+levCadHTML(cad,paraWord,true);
     levFichaDef(variante).forEach(sec=>{
       let rs="";
       (sec.itens||[]).forEach(it=>{
@@ -4436,6 +4521,8 @@ function levDadosHTML(d,paraWord){
           if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
         else if(it.tipo==="fut"){const rows=(l.fut_sim||[]).filter(r2=>r2.v!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
+        else if(it.tipo==="reneg"){const rows=(l.reneg||[]).filter(r2=>r2.neg!=null&&r2.neg!==""&&(l.neg_pgfn||[])[+r2.neg]);
+          if(rows.length)val=rows.map(r2=>`<b>${esc(levRenegRotNeg((l.neg_pgfn||[])[+r2.neg]))}</b> → ${esc(levRenegMoldes(r2))}`).join("<br>");}
         else if(it.tipo==="cda"){const rows=(l.cdas||[]).filter(r2=>String(r2.n||"").trim()||r2.v!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.n||"—")} · ${F(r2.v)} · ${esc(r2.s||"—")}${(r2.o||"").trim()?" · "+esc(r2.o):""}`).join("<br>");}
         if(val!=null&&val!=="")rs+=linha(esc(it.r||it.id),val);});
