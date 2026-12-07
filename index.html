@@ -4464,7 +4464,122 @@ function baixarBlob(blob,nomeArquivo){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);
   a.download=nomeArquivo.replace(/[\\/:*?"<>|]/g,"");
   document.body.appendChild(a);a.click();a.remove();}
-function levDownloadDoc(miolo,nomeBase){baixarBlob(levDocBlob(miolo,nomeBase),nomeBase+".doc");}
+// ===== .DOCX DE VERDADE (Bruna, 07/12/2026) =====
+// O ".doc" antigo era HTML disfarçado: o Word Online não edita, cria uma cópia
+// .docx e o link da tarefa fica apontando para o arquivo errado. Agora o
+// documento sai em OOXML (JSZip do cdnjs, carregado só na hora): parágrafos,
+// negrito/itálico, cores, tamanhos, fundos e tabelas (inclusive aninhadas).
+const DOCX_MIME="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+function carregarJSZip(){
+  if(window.JSZip)return Promise.resolve();
+  if(E._jszipProm)return E._jszipProm;
+  E._jszipProm=new Promise((ok,falha)=>{const s=document.createElement("script");
+    s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+    s.onload=()=>ok();s.onerror=()=>{E._jszipProm=null;falha(new Error("não consegui carregar o gerador de Word (sem internet?)"));};
+    document.head.appendChild(s);});
+  return E._jszipProm;}
+const DOCX={
+  x:s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"),
+  cor(v){v=String(v||"").trim();if(!v)return null;
+    let m=v.match(/^#([0-9a-f]{6})$/i);if(m)return m[1].toUpperCase();
+    m=v.match(/^#([0-9a-f]{3})$/i);if(m)return m[1].split("").map(c=>c+c).join("").toUpperCase();
+    m=v.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);if(m)return [m[1],m[2],m[3]].map(n=>(+n).toString(16).padStart(2,"0")).join("").toUpperCase();
+    const nomes={white:"FFFFFF",black:"000000",red:"C0392B",green:"1E8449",gray:"607D8B",grey:"607D8B"};return nomes[v.toLowerCase()]||null;},
+  tam(v){v=String(v||"").trim();let m=v.match(/^([\d.]+)\s*pt$/i);if(m)return Math.round(+m[1]*2);
+    m=v.match(/^([\d.]+)\s*px$/i);if(m)return Math.round(+m[1]*1.5);return null;},
+  st(el){const s={};const t=(el.getAttribute&&el.getAttribute("style"))||"";
+    t.split(";").forEach(p=>{const i=p.indexOf(":");if(i<0)return;s[p.slice(0,i).trim().toLowerCase()]=p.slice(i+1).trim();});return s;},
+  herda(ctx,el){const s=DOCX.st(el),n=Object.assign({},ctx);const tag=el.tagName.toLowerCase();
+    if(["b","strong","th"].includes(tag)||/^(700|800|900|bold)$/i.test(s["font-weight"]||""))n.b=true;
+    if(["i","em"].includes(tag)||/italic/i.test(s["font-style"]||""))n.i=true;
+    const c=DOCX.cor(s.color);if(c)n.cor=c;const z=DOCX.tam(s["font-size"]);if(z)n.sz=z;
+    if(/uppercase/i.test(s["text-transform"]||""))n.caps=true;
+    if(/'DM Mono'|Consolas|monospace/i.test(s["font-family"]||""))n.mono=true;
+    return n;},
+  run(txt,c){if(!txt)return "";const pr=[];
+    if(c.mono)pr.push('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>');
+    if(c.b)pr.push("<w:b/>");if(c.i)pr.push("<w:i/>");if(c.caps)pr.push("<w:caps/>");
+    if(c.cor)pr.push(`<w:color w:val="${c.cor}"/>`);if(c.sz)pr.push(`<w:sz w:val="${c.sz}"/><w:szCs w:val="${c.sz}"/>`);
+    return `<w:r>${pr.length?"<w:rPr>"+pr.join("")+"</w:rPr>":""}<w:t xml:space="preserve">${DOCX.x(txt)}</w:t></w:r>`;},
+  // inline → runs (texto, negrito, cor, br)
+  inl(node,ctx,out){
+    if(node.nodeType===3){out.push(DOCX.run(node.textContent.replace(/\s+/g," "),ctx));return;}
+    if(node.nodeType!==1)return;const tag=node.tagName.toLowerCase();
+    if(tag==="br"){out.push("<w:r><w:br/></w:r>");return;}
+    if(["script","style"].includes(tag))return;
+    const c=DOCX.herda(ctx,node);
+    node.childNodes.forEach(ch=>DOCX.inl(ch,c,out));},
+  ehBloco(el){return el.nodeType===1&&/^(p|div|h[1-6]|table|ul|ol|li|tr|td|th|section|article|header|footer|blockquote|pre|hr)$/i.test(el.tagName);},
+  temBloco(el){return [...el.childNodes].some(ch=>DOCX.ehBloco(ch)&&!/^(td|th|tr)$/i.test(ch.tagName));},
+  // parágrafo a partir de um elemento "folha" (p, h3, div sem blocos, li)
+  par(el,ctx,emTabela,prefixo){
+    const s=DOCX.st(el),tag=el.tagName.toLowerCase();let c=DOCX.herda(ctx,el);
+    if(/^h[1-6]$/.test(tag)){c.b=true;if(!c.sz)c.sz={h1:32,h2:28,h3:24,h4:22,h5:22,h6:22}[tag];}
+    const runs=[];if(prefixo)runs.push(DOCX.run(prefixo,c));
+    el.childNodes.forEach(ch=>DOCX.inl(ch,c,runs));
+    const corpo=runs.join("");if(!corpo.replace(/<w:r><w:br\/><\/w:r>/g,"").trim()&&!emTabela)return "";
+    // ordem dos filhos de pPr segue o esquema do Word: pBdr, shd, spacing, jc
+    const pr=[];const al=(s["text-align"]||"").toLowerCase();
+    const bl=(s["border-left"]||"");const mb=bl.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);if(mb){const cb=DOCX.cor(mb[0]);if(cb)pr.push(`<w:pBdr><w:left w:val="single" w:sz="24" w:space="6" w:color="${cb}"/></w:pBdr>`);}
+    const fundo=DOCX.cor(s["background-color"]||(s.background||"").split(" ")[0]);if(fundo&&fundo!=="FFFFFF")pr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`);
+    const esp=/^h[1-6]$/.test(tag)?'<w:spacing w:before="200" w:after="80"/>':emTabela?'<w:spacing w:before="20" w:after="20"/>':'<w:spacing w:before="0" w:after="120"/>';pr.push(esp);
+    pr.push(`<w:jc w:val="${al==="center"?"center":al==="right"?"right":al==="left"||emTabela?"left":"both"}"/>`);
+    return `<w:p><w:pPr>${pr.join("")}</w:pPr>${corpo}</w:p>`;},
+  blocos(el,ctx,out,emTabela){
+    [...el.childNodes].forEach(ch=>{
+      if(ch.nodeType===3){if(ch.textContent.trim())out.push(`<w:p>${emTabela?'<w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>':""}${DOCX.run(ch.textContent.replace(/\s+/g," "),ctx)}</w:p>`);return;}
+      if(ch.nodeType!==1)return;const tag=ch.tagName.toLowerCase();
+      if(["script","style","img","svg"].includes(tag))return;
+      if(tag==="table"){out.push(DOCX.tabela(ch,ctx));return;}
+      if(tag==="hr"){out.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBE0EA"/></w:pBdr></w:pPr></w:p>');return;}
+      if(tag==="ul"||tag==="ol"){let n=0;[...ch.children].forEach(li=>{n++;if(DOCX.temBloco(li))DOCX.blocos(li,DOCX.herda(ctx,li),out,emTabela);else out.push(DOCX.par(li,ctx,emTabela,(tag==="ol"?n+". ":"• ")));});return;}
+      if(DOCX.ehBloco(ch)){if(DOCX.temBloco(ch))DOCX.blocos(ch,DOCX.herda(ctx,ch),out,emTabela);else{const p=DOCX.par(ch,ctx,emTabela);if(p)out.push(p);}return;}
+      // inline solto no meio de blocos (span, b, a…): vira parágrafo próprio
+      const runs=[];DOCX.inl(ch,ctx,runs);const corpo=runs.join("");if(corpo.trim())out.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="${emTabela?"left":"both"}"/></w:pPr>${corpo}</w:p>`);});},
+  tabela(tb,ctx){
+    const linhas=[...tb.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")];
+    if(!linhas.length)return "";
+    const sT=DOCX.st(tb);const borda=/collapse/i.test(sT["border-collapse"]||"")&&[...tb.querySelectorAll("td,th")].some(c=>/border/i.test(c.getAttribute("style")||""));
+    let nCols=0;linhas.forEach(tr=>{let n=0;[...tr.children].forEach(c=>{n+=+(c.getAttribute("colspan")||1);});nCols=Math.max(nCols,n);});
+    const larg=Math.floor(9000/Math.max(nCols,1));
+    const grid=`<w:tblGrid>${Array.from({length:nCols},()=>`<w:gridCol w:w="${larg}"/>`).join("")}</w:tblGrid>`;
+    const bordas=borda?'<w:tblBorders><w:insideH w:val="dashed" w:sz="4" w:color="CBE0EA"/></w:tblBorders>':'<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
+    const rows=linhas.map(tr=>{
+      const cels=[...tr.children].filter(c=>/^(td|th)$/i.test(c.tagName));
+      const tcs=cels.map(td=>{
+        const s=DOCX.st(td),span=+(td.getAttribute("colspan")||1);const c=DOCX.herda(ctx,td);
+        // ordem em tcPr: tcW, gridSpan, tcBorders, shd, tcMar, vAlign
+        const pr=[`<w:tcW w:w="${larg*span}" w:type="dxa"/>`];if(span>1)pr.push(`<w:gridSpan w:val="${span}"/>`);
+        const bl=(s["border-left"]||"");const mb=bl.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);const bt=(s["border-top"]||"");const mt=bt.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);
+        if(mb||mt){const cb=mb?DOCX.cor(mb[0]):null,ct=mt?DOCX.cor(mt[0]):null;pr.push(`<w:tcBorders>${ct?`<w:top w:val="single" w:sz="24" w:color="${ct}"/>`:""}${cb?`<w:left w:val="single" w:sz="24" w:color="${cb}"/>`:""}</w:tcBorders>`);}
+        const fundo=DOCX.cor(s["background-color"]||(s.background||"").split(" ")[0]);if(fundo)pr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`);
+        pr.push('<w:tcMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tcMar>');
+        if(/middle/i.test(s["vertical-align"]||""))pr.push('<w:vAlign w:val="center"/>');
+        const cont=[];if(DOCX.temBloco(td))DOCX.blocos(td,c,cont,true);else cont.push(DOCX.par(td,ctx,true)||"<w:p/>");
+        if(!cont.length)cont.push("<w:p/>");
+        return `<w:tc><w:tcPr>${pr.join("")}</w:tcPr>${cont.join("")}</w:tc>`;});
+      return tcs.length?`<w:tr>${tcs.join("")}</w:tr>`:"";}).join("");
+    return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>${bordas}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>${grid}${rows}</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr></w:p>`;},
+  corpo(html){
+    const doc=new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`,"text/html");
+    const out=[];DOCX.blocos(doc.body,{},out,false);return out.join("")||"<w:p/>";},
+  pacote(bodyXml,titulo){
+    const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const document_=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${bodyXml}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+    const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
+    const ct=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
+    const rels=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`;
+    const drels=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const agora=new Date().toISOString().replace(/\.\d+Z$/,"Z");
+    const core=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${DOCX.x(titulo||"")}</dc:title><dc:creator>Sistema Jurídico · Grupo Villela</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${agora}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${agora}</dcterms:modified></cp:coreProperties>`;
+    const z=new JSZip();z.file("[Content_Types].xml",ct);z.file("_rels/.rels",rels);z.file("word/document.xml",document_);z.file("word/styles.xml",styles);z.file("word/_rels/document.xml.rels",drels);z.file("docProps/core.xml",core);
+    return z.generateAsync({type:"blob",mimeType:DOCX_MIME,compression:"DEFLATE"});}
+};
+async function levDocxBlob(miolo,nomeBase){await carregarJSZip();return DOCX.pacote(DOCX.corpo(miolo),nomeBase);}
+// download em .docx; se o gerador não carregar (sem internet), cai no .doc antigo
+async function levDownloadDoc(miolo,nomeBase){
+  try{baixarBlob(await levDocxBlob(miolo,nomeBase),nomeBase+".docx");}
+  catch(e){console.warn("docx:",e);toast("Word editável indisponível agora ("+e.message+") — baixando no formato antigo.","erro");baixarBlob(levDocBlob(miolo,nomeBase),nomeBase+".doc");}}
 // ===== 📎 DOIS DOCUMENTOS PARA A HEAD (Bruna, 03/12/2026) =====
 // Ao enviar o parecer para correção (e ao concluir, se ainda não emitidos):
 //  1) Word "Relatório do levantamento" — TODOS os campos preenchidos, campo a
@@ -4508,8 +4623,9 @@ async function levEmitirDocs(t,momento){
       <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj||"")} · ${esc(t.operacao||"")} · ${levVarianteRot(L.variante)} · preenchido por ${esc(E.perfil.nome_sistema)} · emitido em ${new Date().toLocaleDateString("pt-BR")}</div></td></tr></table>
       <p style="font-size:10.5pt;color:#607D8B">Parte 1 — todos os campos preenchidos na ficha, campo a campo. Parte 2 — o parecer montado a partir deles.</p>`;
   const miolo=cab+levDadosHTML(dados,true)+`<br clear="all" style="page-break-before:always">`+levParecerHTML(true);
-  const nomeWord=`Levantamento Interno - ${nomeCli} - ${stamp}.doc`;
-  const wordBlob=levDocBlob(miolo,nomeWord.replace(/\.doc$/,""));
+  let nomeWord=`Levantamento Interno - ${nomeCli} - ${stamp}.docx`,wordMime=DOCX_MIME,wordBlob;
+  try{wordBlob=await levDocxBlob(miolo,nomeWord.replace(/\.docx$/,""));}
+  catch(e){nomeWord=nomeWord.replace(/\.docx$/,".doc");wordMime="application/msword";wordBlob=levDocBlob(miolo,nomeWord.replace(/\.doc$/,""));}
   // 3) PDF da versão comercial
   let pdfBlob=null;const nomePdf=`Proposta Comercial - ${nomeCli} - ${stamp}.pdf`;
   if(L.vc&&L.vc.html){try{pdfBlob=await levHtmlParaPdf(L.vc.html,nomePdf);}catch(e){avisoVc="PDF não gerado: "+e.message;}}
@@ -4517,7 +4633,7 @@ async function levEmitirDocs(t,momento){
   const falhas=[];
   const anexa=async(blob,nome,tipo)=>{if(!t.id_cliente)return;
     try{await DB.docEnviar(new File([blob],nome,{type:tipo}),t.id_cliente,t.id_tarefa);}catch(e){falhas.push(nome+" ("+e.message+")");}};
-  await anexa(wordBlob,nomeWord,"application/msword");
+  await anexa(wordBlob,nomeWord,wordMime);
   if(pdfBlob)await anexa(pdfBlob,nomePdf,"application/pdf");
   baixarBlob(wordBlob,nomeWord);if(pdfBlob)baixarBlob(pdfBlob,nomePdf);
   L.docsEm=new Date().toISOString();L.dirty=true;try{await levSalvaFlush();}catch(e){}
