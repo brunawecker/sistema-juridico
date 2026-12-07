@@ -13194,17 +13194,35 @@ document.addEventListener("dblclick",ev=>{
       hit=docSobCursor(String(el.value||""),el.selectionStart||0);
       if(hit){try{el.setSelectionRange(hit.ini,hit.fim);}catch(e){}}
     }else{
-      const sel=window.getSelection();if(!sel||!sel.anchorNode)return;
-      let node=sel.anchorNode;
+      const sel=window.getSelection();
+      let node=(sel&&sel.anchorNode)||el;   // sem seleção (texto não selecionável): usa o próprio elemento clicado
       if(node.nodeType!==3){node=[...node.childNodes].find(n=>n.nodeType===3&&/\d/.test(n.textContent||""))||null;if(!node)return;}
       hit=docSobCursor(String(node.textContent||""),sel.anchorOffset||0);
       // realce: o número inteiro fica selecionado (e não só um pedaço)
-      if(hit){try{const r=document.createRange();r.setStart(node,hit.ini);r.setEnd(node,hit.fim);sel.removeAllRanges();sel.addRange(r);}catch(e){}}
+      if(hit&&sel){try{const r=document.createRange();r.setStart(node,hit.ini);r.setEnd(node,hit.fim);sel.removeAllRanges();sel.addRange(r);}catch(e){}}
     }
     if(!hit)return;
     const rot=hit.dig.length===14?"CNPJ":"CPF";
     copiarDigitos(hit.dig).then(ok=>toast(ok?`✓ ${rot} copiado só com números: ${hit.dig}`
       :"Não consegui copiar — selecione o número e use Ctrl+C.",ok?"ok":"erro"));
+  }catch(e){}
+});
+// Clique SIMPLES num CNPJ/CPF que está sozinho no elemento (ex.: o CNPJ do
+// cartão): copia só os números E o texto na tela vira os dígitos — "antes
+// 44.559.504/0001-11, ao clicar 44559504000111" (Bruna, 07/12/2026).
+// Dentro de botão/link/campo não mexe (clique tem outra função lá).
+document.addEventListener("click",ev=>{
+  try{
+    const el=ev.target;if(!el||el.nodeType!==1)return;
+    if(el.closest("button,a,input,select,textarea,label,[contenteditable]"))return;
+    if(el.children.length)return;               // só elemento de texto puro
+    const txt=String(el.textContent||"").trim();if(txt.length<11||txt.length>18)return;
+    const hit=docSobCursor(txt,0);
+    if(!hit||hit.ini!==0||hit.fim!==txt.length)return;   // o texto precisa ser SÓ o documento
+    const rot=hit.dig.length===14?"CNPJ":"CPF";
+    if(txt!==hit.dig){el.dataset.docOrig=txt;el.textContent=hit.dig;el.title="clique para copiar — era "+txt;}
+    copiarDigitos(hit.dig).then(ok=>toast(ok?`✓ ${rot} copiado só com números: ${hit.dig}`
+      :`${rot} só com números: ${hit.dig} — selecione e use Ctrl+C.`,ok?"ok":""));
   }catch(e){}
 });
 
