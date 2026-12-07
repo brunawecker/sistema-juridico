@@ -3770,7 +3770,11 @@ const P={EXITO_PCT:.20,SO_AVISTA:.20,SO_BOLETO:.30,LIQ_PCT:.10,CRED_PCT:.30,
   GAR_ENTRADA_MULT:2,MSMIG_PCT_PEDAGIO:1/3,MSMIG_PISO:3200,
   MSIMP_PCT_ENTRADA:.30,MSIMP_PISO:5800,
   MS_FAIXAS:[[200000,.04],[1000000,.02],[Infinity,.01]],
-  PRESC_ENTRADA:3200,PRESC_MENSAL:1500,APROVADORES:"Bruna, Danielly ou Eduarda"};
+  PRESC_ENTRADA:3200,PRESC_MENSAL:1500,APROVADORES:"Bruna, Danielly ou Eduarda",
+  // Regularização municipal (Madu/Bruna, 07/12/2026): 3% a 5% do débito ou o
+  // padrão de 1.500 — virou faixas progressivas (5% até 100 mil, 4% até 500 mil,
+  // 3% acima) com piso de 1.500. Débito até 30 mil cai no piso.
+  MUN_FAIXAS:[[100000,.05],[500000,.04],[Infinity,.03]],MUN_PISO:1500};
 const r2=v=>Math.round((v+Number.EPSILON)*100)/100;
 const fmt=v=>v==null?"—":v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
 function faixas(v,f){let t=0,ant=0;for(const[lim,pct]of f){if(v<=ant)break;t+=(Math.min(v,lim)-ant)*pct;ant=lim;}return t;}
@@ -3841,7 +3845,12 @@ function soExitoC(e){const d=+e.desconto_projetado||0;
     mem:[["Desconto projetado",fmt(d)],["À vista (20%)",fmt(av)],["Boleto (30% em 6x)","6x de "+fmt(bol)]]};}
 function exitoGeral(e,temLaudo){const base=temLaudo?(+e.desconto_laudo||0):(+e.desconto_projetado||0);
   return base>0?{valor:r2(base*P.EXITO_PCT),base}:{valor:null};}
-const CALC={msmig:msMigracao,msimp:msImpedimento,laudo:laudoC,gar:garantiasC,liq:liquidezC,cred:creditosC,presc:prescricaoC,soex:soExitoC};
+function municipalC(e){const d=+e.divida_municipal||0;
+  if(d<=0)return{nome:"Regularização municipal",alerta:"vermelho",msg:"Informe o valor da dívida municipal (ISS, IPTU, taxas) para calcular.",valor:null,mem:[]};
+  const base=r2(faixas(d,P.MUN_FAIXAS));const v=r2(Math.max(base,P.MUN_PISO));
+  return{nome:"Regularização municipal",alerta:"verde",valor:v,pag:pag(v),
+    mem:[["Dívida municipal",fmt(d)],["Faixas","5% até 100 mil · 4% de 100 a 500 mil · 3% acima"],["Calculado",fmt(base)],["Piso",fmt(P.MUN_PISO)]]};}
+const CALC={msmig:msMigracao,msimp:msImpedimento,laudo:laudoC,gar:garantiasC,liq:liquidezC,cred:creditosC,presc:prescricaoC,soex:soExitoC,mun:municipalC};
 function orcar(produtos,e){
   const blocos=produtos.map(p=>Object.assign({chave:p},CALC[p](e)));
   const fixos=blocos.filter(b=>b.pag&&b.alerta!=="vermelho"&&!b.exito&&b.chave!=="soex");
@@ -3858,6 +3867,7 @@ const LEV_PRODUTOS=[
   {k:"liq",n:"Êxito de liquidez",d:"reduzir a entrada exigida — cobra no êxito",fixo:false},
   {k:"cred",n:"Recuperação de créditos",d:"êxito sobre créditos apurados",fixo:false},
   {k:"presc",n:"Acompanhamento de prescrição",d:"entrada + mensal + êxito sobre o extinto",fixo:true},
+  {k:"mun",n:"Regularização municipal",d:"parcelamento/REFIS no município — 3% a 5% do débito, mínimo 1.500",fixo:true},
   {k:"soex",n:"Só êxito",d:"sem honorário fixo — não combina com os fixos",fixo:false,exclusivo:true}];
 // variante da ficha pela SITUAÇÃO DO CLIENTE (Bruna, 03/12/2026): cliente
 // OFICIAL = completa (COM: prescrição intercorrente + auditoria do débito);
@@ -3898,6 +3908,9 @@ function levFichaDef(v){
      {id:"pgfn_total",tipo:"num",r:"Valor total inscrito em Dívida Ativa da União",o:"Regularize, dívida ativa"},
      {id:"pgfn_cobranca",tipo:"num",r:"Valor em cobrança (sem negociação)",o:"Regularize"},
      {id:"divida_estadual",tipo:"num",r:"Dívida estadual (0 se não houver)",o:"SEFAZ do estado"},
+     // Dívida municipal (Bruna, 07/12/2026): OPCIONAL — não trava a ficha; quem
+     // quiser precificar a regularização municipal preenche e marca o produto.
+     {id:"divida_municipal",tipo:"num",r:"Dívida municipal — ISS, IPTU, taxas (opcional)",o:"Portal de dívida ativa do município — só se for precificar a regularização municipal",opc:true},
      {tipo:"autoGlobal"},
      {id:"neg_pgfn",tipo:"rep",r:"Negociações/parcelamentos ATIVOS na PGFN (dívida suspensa)",o:"Regularize, negociações"},
      {id:"pgfn_adesao_prazo",tipo:"date",r:"Prazo de adesão da negociação disponível na PGFN (se houver)",o:"Regularize — prazo do edital/negociação",opc:true},
@@ -3931,7 +3944,7 @@ function levParseBR(s){s=String(s||"").replace(/[R$\s]/g,"");if(!s)return 0;
   else if(!/^\d+\.\d{1,2}$/.test(s))s=s.replace(/\./g,"");
   return parseFloat(s)||0;}
 function levTotalRFB(){const v=E._lev.v;return ORC.r2((v.rfb_simples||0)+(v.rfb_demais||0)+(v.rfb_prev||0));}
-function levTotalGlobal(){const v=E._lev.v;return ORC.r2(levTotalRFB()+(v.pgfn_total||0)+(v.divida_estadual||0));}
+function levTotalGlobal(){const v=E._lev.v;return ORC.r2(levTotalRFB()+(v.pgfn_total||0)+(v.divida_estadual||0)+(v.divida_municipal||0));}
 function levTemExec(){const v=E._lev.v;return ((v.exec_fed||0)+(v.exec_est||0)+(v.exec_mun||0))>0;}
 // ⚠ CAPAG omissa (Bruna, 04/12/2026): declarações em atraso → o Regularize não
 // mostra a CAPAG. O checkbox libera os 4 campos (não contam como pendência) e
@@ -4083,7 +4096,7 @@ function levFutDel(g,i){E._lev.l[g].splice(i,1);levSalvaAgenda();levDesenhaFicha
 function levChips(){
   const l=ORC.CALC.laudo(E._lev.v);
   const el1=ge("lev-chip-rfb");if(el1)el1.innerHTML=`Total Receita Federal (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalRFB())}</b>`;
-  const el2=ge("lev-chip-glob");if(el2)el2.innerHTML=`Dívida global — Receita + PGFN + Estadual (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalGlobal())}</b>`;
+  const el2=ge("lev-chip-glob");if(el2)el2.innerHTML=`Dívida global — Receita + PGFN + Estadual${(E._lev.v.divida_municipal||0)>0?" + Municipal":""} (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalGlobal())}</b>`;
   const el3=ge("lev-chip-capag");if(el3)el3.innerHTML=levCapagOmissa()
     ?`CAPAG: <b style="color:#B45309">OMISSA — declarações em atraso</b>. A classe (A–D) e os descontos só saem depois de entregar as declarações pendentes; os campos de CAPAG ficam liberados e não contam como pendência.`
     :`Índice e classe CAPAG (calculado): <b style="color:var(--navy)">${l.classe?l.indice.toFixed(2)+" — classe "+l.classe:"—"}</b>${l.chance?` · chance da reclassificação: <b style="color:var(--navy)">${l.chance}</b>`:""}`;
@@ -4288,7 +4301,7 @@ function levParecerHTML(paraWord){
     ${h4("Simulação de regularização direta na RFB")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Entrada/pedágio exigido",F(v.pedagio_rf??null))}${li("Parcelamento simulado",v.rfb_sim_parcela!=null?(v.rfb_sim_n||"—")+"x de "+F(v.rfb_sim_parcela):"—")}</table>
     ${h3("3. PGFN")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",F(v.divida_estadual??null))}${li("<b>Dívida global (RFB + PGFN + Estadual)</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",F(v.divida_estadual??null))}${(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN + Estadual"+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
     ${h4("Negociações ativas (dívida suspensa)")}${tb(L.l.neg_pgfn||[])}
     ${(()=>{const im=[...(L.l.neg_pgfn||[]),...(L.l.parc_rfb||[])].filter(r=>r.sit==="Em impugnação/recurso");if(!im.length)return "";
       const pr=im.filter(r=>r.imp_val!=null||((r.imp_dt||"").trim()));
@@ -4495,6 +4508,7 @@ const LEV_PRE_CAMPOS=[
   {id:"desconto_hoje",r:"Desconto disponível hoje (0 se não houver)",o:"Simulação com a CAPAG atual",p:["laudo"]},
   {id:"desconto_laudo",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",p:["laudo"]},
   {id:"desconto_projetado",r:"Desconto projetado na transação",o:"Simulação da transação",p:["soex"],extra:true},
+  {id:"divida_municipal",r:"Dívida municipal (ISS, IPTU, taxas)",o:"Portal de dívida ativa do município",p:["mun"]},
   {id:"creditos",r:"Créditos apurados",o:"Levantamento de créditos",p:["cred"]}];
 function levTgl(k){const L=E._lev;
   L.sel=L.sel.includes(k)?L.sel.filter(x=>x!==k):[...L.sel,k];
