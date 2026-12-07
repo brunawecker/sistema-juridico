@@ -907,6 +907,10 @@ async function paginadoS(monta){const out=[];let ult=null;
   return out;}
 const S = {
   async perfil(){const{data}=await supa.from("meu_perfil").select("*");return data&&data[0];},
+  // ⚡ cache curto compartilhado (Bruna, 07/12/2026 — "sistema muito lento"):
+  // a MESMA tela pedia clientes/propostas/log 2-3× por carregamento. Promessa
+  // guardada por 20s; qualquer ação que recarrega a tela limpa tudo (dbBust).
+  _memo:{},
   async tarefas(){
     // cache de 1 minuto: trocar de tela não baixa o portfólio de novo;
     // qualquer ação (recarregar) limpa o cache e busca fresco
@@ -1018,7 +1022,7 @@ const S = {
   async historicoDia(d){return okS(await supa.from("historico").select("*").eq("data_dt",d))||[];},
   async sessoesHoje(){return okS(await supa.from("sessoes").select("*").eq("data_dt",hojeISO()).order("linha"))||[];},
   async sessaoAtiva(){const r=okS(await supa.from("sessoes").select("*").eq("data_dt",hojeISO()).eq("status","ATIVO").eq("id_tarefa","AVULSA").eq("assessor",E.perfil.nome_sistema).order("linha",{ascending:false}).limit(1))||[];return r[0]||null;},
-  async clientes(q){const todos=()=>paginadoS(()=>supa.from("clientes").select("*").order("nome").order("linha"));
+  async clientes(q){const todos=()=>memoD("clientes",()=>paginadoS(()=>supa.from("clientes").select("*").order("nome").order("linha")));
     if(!q)return todos();
     const dados=okS(await supa.from("clientes").select("*").order("nome").ilike("nome","%"+q+"%").limit(1000))||[];
     return filtraLocalClientes(dados.length?dados:await todos(),q);},
@@ -1027,9 +1031,9 @@ const S = {
     return{ativas:a.data||[],encerradas:e.data||[]};},
   async clientesComTarefa(){return okS(await supa.rpc("clientes_com_tarefa"))||[];},
   // 🔍 caderninho de prospecção + pedidos de abordagem (sql/169, 26/11/2026)
-  async prospecNotas(){return okS(await supa.from("prospeccao_notas").select("*").order("criado",{ascending:false}).limit(4000))||[];},
+  async prospecNotas(){return memoD("prospec",async()=>okS(await supa.from("prospeccao_notas").select("*").order("criado",{ascending:false}).limit(4000))||[]);},
   async prospecNotaAdd(d){okS(await supa.from("prospeccao_notas").insert(d));return{ok:true};},
-  async abPedidos(){return okS(await supa.from("abordagem_pedidos").select("*").order("criado",{ascending:false}).limit(1000))||[];},
+  async abPedidos(){return memoD("abped",async()=>okS(await supa.from("abordagem_pedidos").select("*").order("criado",{ascending:false}).limit(1000))||[]);},
   async planoBase(pessoa){return okS(await supa.rpc("plano_dia_base",{p_pessoa:pessoa||null}));},
   async planoMarcas(){return okS(await supa.from("plano_dia_marcas").select("*").eq("dia",hojeISO()))||[];},
   async planoMarcar(chave,status,motivo){okS(await supa.rpc("plano_dia_marcar",{p_chave:chave,p_status:status||"",p_motivo:motivo||""}));return{ok:true};},
@@ -1040,7 +1044,7 @@ const S = {
   async abVisto(id){return okS(await supa.rpc("abordagem_visto",{p_id:id}));},
   async abAnotar(id,texto){return okS(await supa.rpc("abordagem_anotar",{p_id:id,p_texto:texto}));},
   async casos(){return paginadoS(()=>supa.from("casos_encerrados").select("*").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
-  async propostas(){return okS(await supa.from("propostas_visiveis").select("*").order("linha",{ascending:false}))||[];},
+  async propostas(){return memoD("propostas",async()=>okS(await supa.from("propostas_visiveis").select("*").order("linha",{ascending:false}))||[]);},
   async docsProposta(idProp){return okS(await supa.from("documentos").select("*").eq("id_tarefa",idProp).order("linha",{ascending:false}))||[];},
   async tarefasFixas(){return okS(await supa.from("tarefas_fixas").select("*").order("id_fixa"))||[];},
   async reunioes(){return okS(await supa.from("reunioes").select("*").order("data_dt",{ascending:false,nullsFirst:false}).limit(500))||[];},
@@ -1325,7 +1329,7 @@ const S = {
     if(ex.length){okS(await supa.from("feedback_pautas").update({texto:p.texto,
       gerado_por:p.gerado_por,gerado_em:new Date().toISOString()}).eq("id",ex[0].id));return{id:ex[0].id};}
     const r=await supa.from("feedback_pautas").insert(p).select();okS(r);return (r.data||[])[0];},
-  async hubspotLog(){return okS(await supa.from("hubspot_log").select("*").order("id",{ascending:false}).limit(300))||[];},
+  async hubspotLog(){return memoD("hslog",async()=>okS(await supa.from("hubspot_log").select("*").order("id",{ascending:false}).limit(300))||[]);},
   async biImportar(o){return okS(await supa.rpc("bi_importar",{p_arquivo:o.arquivo,p_carimbo:o.carimbo,p_linhas:o.linhas}));},
   async hubspotRodizio(){return okS(await supa.from("hubspot_rodizio").select("*"))||[];},
   async etapasCfg(){return okS(await supa.from("config_etapas").select("*").order("operacao").order("ordem"))||[];},
@@ -11699,7 +11703,14 @@ async function confirmarResumoProspeccaoDia(){
   E._prosResumoOkDia=hojeISO();
   fecharModal2();toast("Resumo de prospecção registrado — obrigada!","ok");}
 // re-renderiza a tela atual (para o resumo salvo aparecer na hora)
-function recarregarTelaAtual(){const it=(E._itens||[]).find(i=>i[0]===E.view);if(it){E._cacheT=null;it[3]();}}
+function recarregarTelaAtual(){const it=(E._itens||[]).find(i=>i[0]===E.view);if(it){E._cacheT=null;dbBust();it[3]();}}
+// ⚡ memo de 20s das consultas pesadas + limpador (arquitetura, 07/12/2026)
+function dbBust(){DB._memo={};}
+function memoD(ch,fn){const m=DB._memo[ch],ag=Date.now();
+  if(m&&ag-m.t<20000)return m.p;
+  const p=Promise.resolve().then(fn);
+  p.catch(()=>{if(DB._memo[ch]&&DB._memo[ch].p===p)delete DB._memo[ch];});
+  DB._memo[ch]={t:ag,p};return p;}
 function pedirResumoReuniao(id,restantes){
   const r=(E._reuMap||{})[id];if(!r)return;
   // vínculo MÚLTIPLO (sugestão via Bruna, 29/10/2026): reunião pode ter mais
