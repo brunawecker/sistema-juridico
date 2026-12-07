@@ -7465,6 +7465,7 @@ async function telaCentral(){
         <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ritmo: pagos/dia útil desde 03/11 × o que falta/dia útil até 30/12. Prospecção: propostas lançadas nos últimos 15 dias; "parada" = na rua, dentro da reserva, sem movimento no log há 15+ dias (as com reserva vencida já estão com vocês).</div></div>`;})()}
     ${tarjaMeta("Meta das HEADS — conjunta e INTEGRAL das três (o mesmo número vale para cada uma; anda pela soma dos pagamentos de vocês)",metaJanelaDe("HEADS",0),pagoHeads)}
     <div id="ct-redir"></div>
+    <div id="ct-bi"></div>
     <div id="ct-abord"></div>
     <div id="ct-corr"></div>
     <div id="ct-pautas"></div>
@@ -7580,7 +7581,7 @@ async function telaCentral(){
   carregarTricount();
   painelRedirecionamentos("ct-redir",ts,cls);
   fbPautasCentral();
-  hsRoboCentral();
+  hsRoboCentral();biAvisoCentral();
   abordagemCentral();
   etapasParadasCentral();
   desenhaCorrCentral(ts);
@@ -12220,6 +12221,24 @@ async function fbPautasGerarTodas(){
 // amostragem para as heads conferirem se o robô está fazendo certo — última
 // rodada (sinal de vida), criados/já existiam dos últimos 7 dias, erros e o
 // placar do rodízio. Dados do hubspot_log (só heads leem).
+// 📥 DUPLO CHECK (Bruna, 07/12/2026): novos do B.I. ainda SEM cadastro também
+// aparecem junto da ABORDAGEM da head sugerida — o sistema só AVISA; cadastrar
+// é decisão da head (no quadro do robô). Nada é criado sozinho.
+async function biAvisoCentral(){
+  const el=ge("ct-bi");if(!el)return;
+  let l=[];try{l=await DB.hubspotLog();}catch(e){el.innerHTML="";return;}
+  const corte=new Date();corte.setDate(corte.getDate()-7);
+  const eu=loginDe(E.perfil.nome_sistema);
+  const biN=(l||[]).filter(x=>x.acao==="BI_NOVO"&&new Date(x.criado_em)>=corte)
+    .map(x=>({x,hd:(String(x.detalhe||"").match(/head sugerida:\s*(\S+)/)||[])[1]||""}))
+    .filter(o=>!o.hd||loginDe(o.hd)===eu);
+  if(!biN.length){el.innerHTML="";return;}
+  el.innerHTML=`<div class="painel" style="border-left:4px solid #1F4E79;background:#F4F9FC">
+    <div class="bloco-t" style="color:#1F4E79">&#128229; Duplo check — ${biN.length} novo(s) no B.I. ainda SEM cadastro (sua carteira sugerida)</div>
+    ${biN.slice(0,6).map(o=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(o.x.nome||"")}</b>
+      <span style="color:var(--gray);font-size:11px">${esc(o.x.detalhe||"")}</span></span></div>`).join("")}
+    ${biN.length>6?`<div style="font-size:11px;color:var(--gray)">… e mais ${biN.length-6}</div>`:""}
+    <div style="font-size:11px;color:var(--gray);margin-top:4px">O cadastro é SEU: crie pelo quadro "Robô HubSpot — conferência" logo abaixo (nada entra sozinho no sistema).</div></div>`;}
 async function hsRoboCentral(){
   const el=ge("ct-robo");if(!el)return;
   let l=[],rod=[];
