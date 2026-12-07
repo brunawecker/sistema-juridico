@@ -1143,7 +1143,7 @@ const S = {
     const ini=/^\d{4}-\d{2}-\d{2}$/.test(String(d.inicio||""))?d.inicio:null;
     okS(await supa.from("clientes").insert({id_cliente:cl,nome:d.nome,cnpj_cpf:docFormata(d.cnpj)||"",head:d.head||"",
       vertical:d.vertical||"A PREENCHER",regime:d.regime||"",municipio:d.municipio||"",uf:d.uf||"",
-      resumo_da_venda:d.resumo||"",situacao:d.situacao||"OFICIAL",
+      resumo_da_venda:d.resumo||"",situacao:d.situacao||"OFICIAL",porte:d.porte||"",cnae:d.cnae||"",
       prazo_simples:/^\d{4}-\d{2}-\d{2}$/.test(String(d.prazo_simples||""))?d.prazo_simples:null,
       data_inicio:ini?brData(ini):null,data_inicio_dt:ini}));return{ok:true,id:cl};},
   async criarProposta(d){let idc=d.id_cliente||"";
@@ -3899,17 +3899,56 @@ const levVarianteRot=v=>v==="COM"?"cliente oficial — versão completa":"prospe
 // no Levantamento Interno e vai para a IA (chave "cad" do jsonb).
 function levCadSnapshot(c,t){c=c||{};t=t||{};
   const s=k=>String(c[k]??"").trim();
-  return{nome:s("nome")||t.cliente||"",cnpj:s("cnpj_cpf")||t.cnpj_cpf||"",situacao:s("situacao"),regime:s("regime"),porte:s("porte"),
+  return{nome:s("nome")||t.cliente||"",cnpj:s("cnpj_cpf")||t.cnpj_cpf||"",situacao:s("situacao"),regime:s("regime"),porte:s("porte"),cnae:s("cnae"),
     municipio:s("municipio"),uf:s("uf").toUpperCase(),capag:s("capag"),e_cac:s("e_cac"),vertical:s("vertical"),
     franqueado:s("franqueado"),contrato:s("contrato"),status_pe:s("status_pe"),status_pi:s("status_pi"),
     tax_status:s("tax_status"),tax_solicitante:s("tax_solicitante"),tax_dt:s("tax_status_dt"),contador:s("contador_parceiro"),
     socio:s("nome_socio"),data_inicio:s("data_inicio"),head:s("head")||t.advogada||"",
     resumo_venda:s("resumo_da_venda"),estrategia:s("estrategia"),exito_pct:s("exito_pct"),
     debito_receita:s("debito_receita"),debito_procuradoria:s("debito_procuradoria"),em:new Date().toISOString().slice(0,10)};}
+function cnaeDeReceita(d){const cod=String((d||{}).cnae_fiscal||"").replace(/\D/g,"");if(!cod)return "";const c=cod.padStart(7,"0");const f=`${c.slice(0,4)}-${c[4]}/${c.slice(5)}`;const desc=String(d.cnae_fiscal_descricao||"").trim();return desc?f+" — "+desc:f;}
+function porteDeReceita(d){const p=String((d||{}).porte||"").toUpperCase();return p==="MICRO EMPRESA"?"ME":p==="EMPRESA DE PEQUENO PORTE"?"EPP":p==="DEMAIS"?"DEMAIS":"";}
+// cadastro vazio = pendência da ficha (Bruna, 07/12/2026: "se tiver vazio, exija
+// que o assessor preencha") — preenchido ali mesmo, grava no cadastro do cliente
+const LEV_CAD_EXIGE=[{k:"regime",r:"regime tributário"},{k:"municipio",r:"município/UF"},{k:"e_cac",r:"e-CAC"},{k:"vertical",r:"verticais / contratos"},{k:"cnae",r:"CNAE principal"}];
+function levCadFaltas(){const L=E._lev;if(!L||!L.cad||!(E.atual&&E.atual.id_cliente))return [];const c=L.cad;
+  return LEV_CAD_EXIGE.filter(f=>f.k==="municipio"?!(c.municipio&&c.uf):f.k==="vertical"?(!c.vertical||/A PREENCHER/i.test(c.vertical)):!String(c[f.k]||"").trim());}
+function levCadControle(k){const c=E._lev.cad||{};
+  if(k==="regime")return `<div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Regime tributário</div><select class="fsel" id="levcad-regime" style="margin:0;width:100%"><option value="">— escolher —</option>${REGIMES.map(r=>`<option>${r}</option>`).join("")}</select></div>`;
+  if(k==="municipio")return `<div><div style="font-size:11px;font-weight:700;margin-bottom:2px">UF</div>${selUF("levcad-uf",c.uf,"levcad-mun","margin:0;width:100%")}</div><div><div style="font-size:11px;font-weight:700;margin-bottom:2px">Município</div><select class="fsel" id="levcad-mun" disabled style="margin:0;width:100%"><option>${esc(c.municipio||"— escolha o estado antes —")}</option></select></div>`;
+  if(k==="e_cac")return `<div><div style="font-size:11px;font-weight:700;margin-bottom:2px">&#128273; e-CAC</div><select class="fsel" id="levcad-ecacsel" style="margin:0;width:100%"><option value="">— escolher —</option>${ECAC_OPCOES.map(([kk,r])=>`<option value="${esc(kk)}">${esc(r)}</option>`).join("")}<option value="OUTRO">Outro (descrever ao lado)</option></select></div><div><div style="font-size:11px;font-weight:700;margin-bottom:2px">e-CAC — complemento (opcional)</div><input class="fi" id="levcad-ecacobs" style="margin:0" placeholder="senha, detalhe…"></div>`;
+  if(k==="vertical")return `<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:700;margin-bottom:2px">Verticais / contratos (pode mais de um)</div>${vertCheckboxes("levcad-vert",c.vertical)}</div>`;
+  if(k==="cnae")return `<div style="grid-column:1/-1"><div style="font-size:11px;font-weight:700;margin-bottom:2px">CNAE principal</div><div style="display:flex;gap:6px"><input class="fi" id="levcad-cnae" style="margin:0;flex:1" placeholder="0000-0/00 — descrição"><button type="button" class="btn bts btsm" onclick="levCadReceita()" title="busca CNAE, porte, regime (Simples/MEI) e município pelo CNPJ">&#128269; Receita</button></div></div>`;
+  return "";}
+async function levCadSalvar(){const L=E._lev,t=E.atual;if(!L||!t||!t.id_cliente)return toast("Tarefa sem cliente vinculado.","erro");
+  const campos={};const g=id=>ge(id)?ge(id).value:undefined;
+  if(ge("levcad-regime")){const v=g("levcad-regime");if(v)campos.regime=v;}
+  if(ge("levcad-uf")){const uf=g("levcad-uf"),mun=g("levcad-mun");if(uf)campos.uf=uf;if(mun&&!/^—/.test(mun))campos.municipio=mun;}
+  if(ge("levcad-ecacsel")){const j=ecacJunta(g("levcad-ecacsel"),g("levcad-ecacobs")||"");if(j)campos.e_cac=j;}
+  if(ge("levcad-vert")){const v=vertValor("levcad-vert");if(v!=="A PREENCHER")campos.vertical=v;}
+  if(ge("levcad-cnae")){const v=String(g("levcad-cnae")||"").trim();if(v)campos.cnae=v;}
+  if(!L.cad.porte&&L.x.x_porte_sim)campos.porte=L.x.x_porte_sim==="Demais"?"DEMAIS":"ME/EPP";
+  if(!Object.keys(campos).length)return toast("Nada preenchido ainda.","erro");
+  try{await DB.clienteUpdate(t.id_cliente,campos);}catch(e){return toast("Erro ao gravar no cadastro: "+e.message,"erro");}
+  levCadAplica(t.id_cliente,campos);toast("✓ Cadastro do cliente atualizado: "+Object.keys(campos).join(", "),"ok");levDesenhaFicha();}
+function levCadAplica(id,campos){const L=E._lev;if(L&&L.cad)Object.assign(L.cad,campos);
+  if(E._cli&&E._cli[id])Object.assign(E._cli[id],campos);if(E._cliCard&&E._cliCard.id_cliente===id)Object.assign(E._cliCard,campos);
+  E._cacheT=null;if(L){L.dirty=true;levSalvaAgenda();}}
+async function levCadReceita(){const L=E._lev,t=E.atual;if(!L||!t||!t.id_cliente)return;
+  const dig=String((L.cad||{}).cnpj||t.cnpj_cpf||"").replace(/\D/g,"");if(dig.length!==14)return toast("Cliente sem CNPJ de 14 dígitos — informe o CNAE à mão.","erro");
+  toast("🔎 consultando a Receita…","ok");let d;
+  try{const r=await fetch("https://brasilapi.com.br/api/cnpj/v1/"+dig);if(!r.ok)throw new Error("CNPJ não encontrado");d=await r.json();}
+  catch(e){return toast("A Receita não respondeu ("+e.message+") — informe à mão.","erro");}
+  const campos={};const cn=cnaeDeReceita(d);if(cn)campos.cnae=cn;const po=porteDeReceita(d);if(po&&!L.cad.porte)campos.porte=po;
+  if(!L.cad.regime){if(d.opcao_pelo_mei)campos.regime="MEI";else if(d.opcao_pelo_simples)campos.regime="Simples Nacional";}
+  if(!(L.cad.municipio&&L.cad.uf)){if(d.municipio)campos.municipio=d.municipio;if(d.uf)campos.uf=String(d.uf).toUpperCase();}
+  if(!Object.keys(campos).length)return toast("A Receita não trouxe nada novo para este cadastro.","erro");
+  try{await DB.clienteUpdate(t.id_cliente,campos);}catch(e){return toast("Erro ao gravar: "+e.message,"erro");}
+  levCadAplica(t.id_cliente,campos);toast("✓ Da Receita: "+Object.keys(campos).join(", ")+(campos.regime?"":L.cad.regime?"":" — regime não é Simples/MEI: escolha abaixo"),"ok");levDesenhaFicha();}
 const levCadTemTax=cad=>!!(cad&&(/RECUPERE|TAX/i.test(cad.vertical||"")||(cad.tax_status||"").trim()));
 // linhas do retrato: [rótulo, valor, faltou?]
 function levCadLinhas(cad){cad=cad||{};const falta="— definir no cadastro";
-  const L=[["Situação",cad.situacao||falta,!cad.situacao],["Regime tributário",cad.regime||falta,!cad.regime],["Porte",cad.porte||falta,!cad.porte],
+  const L=[["Situação",cad.situacao||falta,!cad.situacao],["Regime tributário",cad.regime||falta,!cad.regime],["Porte",cad.porte||falta,!cad.porte],["CNAE principal",cad.cnae||falta,!cad.cnae],
     ["Município/UF",[cad.municipio,cad.uf].filter(Boolean).join("/")||falta,!(cad.municipio||cad.uf)],["CAPAG (cadastro)",cad.capag||"—",false],["e-CAC",cad.e_cac||falta,!cad.e_cac],
     ["Verticais / contratos",cad.vertical||falta,!cad.vertical],
     ["TAX (recuperação de créditos)",levCadTemTax(cad)?("contratada"+(cad.tax_status?" · esteira: "+cad.tax_status:"")+(cad.tax_solicitante?" · solicitante: "+cad.tax_solicitante:"")+(cad.tax_dt?" · "+brData(cad.tax_dt):"")):"não consta no cadastro",false],
@@ -4006,11 +4045,13 @@ function levCapagVis(){return !levCapagOmissa();}
 function levPendentes(){
   if(!E._lev)return[];
   const its=levFichaDef(E._lev.variante).flatMap(s=>s.itens).filter(c=>["num","int","date","seg","txt"].includes(c.tipo)).filter(c=>!c.opc).filter(c=>!(c.so&&!c.so()));
-  return its.filter(c=>{
+  const pendFicha=its.filter(c=>{
     // ficha antiga: CPEN com data preenchida vale como "Sim" sem exigir o botão
     if(c.id==="x_cpen"&&!E._lev.x.x_cpen&&String(E._lev.x.cpen||"").trim())return false;
     if(c.id==="x_futuro")return !(levRenegFinal()||(E._lev.x.x_futuro||"").trim()||(E._lev.l.fut_sim||[]).some(r=>r.v!=null));
-    return c.tipo==="seg"?!E._lev.x[c.id]:(c.tipo==="txt"||c.tipo==="date")?!(E._lev.x[c.id]||"").trim():E._lev.v[c.id]==null;});}
+    return c.tipo==="seg"?!E._lev.x[c.id]:(c.tipo==="txt"||c.tipo==="date")?!(E._lev.x[c.id]||"").trim():E._lev.v[c.id]==null;});
+  // cadastro vazio também é pendência (Bruna, 07/12/2026) — preenche no topo da ficha
+  return pendFicha.concat(levCadFaltas().map(f=>({id:"cad_"+f.k,r:"Cadastro: "+f.r,tipo:"cad"})));}
 function levFaltas(){return E._lev?levPendentes().length:999;}
 function levBoxHTML(t){
   const v=levVarianteDe(t)||CHECKLIST_OPS[t.operacao];
@@ -4206,7 +4247,7 @@ function levMig(){
 function levPorteSim(){
   const p=E._lev.x.x_porte_sim;if(p)return p;
   const cp=String(levCliente().porte||"").toUpperCase();
-  return cp==="ME"||cp==="EPP"?"ME/EPP":cp==="DEMAIS"?"Demais":null;}
+  return cp==="ME"||cp==="EPP"||cp==="ME/EPP"?"ME/EPP":cp==="DEMAIS"?"Demais":null;}
 function levSim(){
   // fórmulas das planilhas 'Simulação - Transação CAPAG D' e 'TIS Escalonado CAPAG D' (26/11/2026)
   const bl=levMig();if(!bl)return null;
@@ -4242,8 +4283,13 @@ function levDesenhaFicha(){
   const rot=c=>`${pendSet.has(c.id)?'<span style="color:#D68910">● </span>':""}${esc(c.r)}`;
   box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">Preencha <b>uma vez</b> — o parecer e a precificação saem daqui. Campo preenchido = item do checklist cumprido. O que não se aplica: 0 ou "N/A".</div>`+
   (pend.length?`<div style="font-size:12px;background:#FBF3E4;color:#9A6A0B;border:1px solid #EBD5A8;border-radius:9px;padding:8px 12px;margin-bottom:10px"><b>⚠ Faltam ${pend.length} campo(s)</b> — estão marcados com ● abaixo: ${pend.map(c=>esc(corta(c.r))).join(" · ")}</div>`:"")+
-  `<details class="painel" style="margin-bottom:10px" ${levCadLinhas(E._lev.cad).some(r=>r[2])?"open":""}><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--navy)">&#128199; Do cadastro do cliente <span style="font-weight:400;color:var(--gray);font-size:11px">— preenchido sozinho; regime, porte, TAX, franqueado e resumo da venda. Errado ou faltando? corrija no cadastro (lápis no cartão) e reabra a ficha.</span></summary>
-    <div style="margin-top:6px">${levCadHTML(E._lev.cad,false,true)}</div></details>`+
+  (()=>{const faltas=levCadFaltas();
+    return `<details class="painel" style="margin-bottom:10px" ${faltas.length||levCadLinhas(E._lev.cad).some(r=>r[2])?"open":""}><summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:var(--navy)">&#128199; Do cadastro do cliente ${faltas.length?`<span class="tag td2">faltam ${faltas.length}</span>`:""} <span style="font-weight:400;color:var(--gray);font-size:11px">— preenchido sozinho; regime, porte, CNAE, TAX, franqueado e resumo da venda. Errado? corrija no cadastro (lápis no cartão) e reabra a ficha.</span></summary>
+    <div style="margin-top:6px">${levCadHTML(E._lev.cad,false,true)}</div>
+    ${faltas.length?`<div style="margin-top:8px;background:#FBF3E4;border:1px solid #EBD5A8;border-radius:9px;padding:9px 11px">
+      <div style="font-size:12px;font-weight:700;color:#9A6A0B;margin-bottom:6px">⚠ Cadastro incompleto — preencha aqui mesmo (grava no cadastro do cliente e libera a ficha): ${esc(faltas.map(f=>f.r).join(", "))}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">${faltas.map(f=>levCadControle(f.k)).join("")}</div>
+      <div class="linha-acao" style="margin-top:8px"><button type="button" class="btn btp btsm" onclick="levCadSalvar()">&#128190; Salvar no cadastro</button>${faltas.some(f=>f.k!=="cnae")&&!faltas.some(f=>f.k==="cnae")?`<button type="button" class="btn bts btsm" onclick="levCadReceita()">&#128269; Puxar da Receita</button>`:""}</div></div>`:""}</details>`;})()+
   levFichaDef(E._lev.variante).map(s=>`<div class="painel" style="margin-bottom:10px"><div class="bloco-t">${esc(s.t)}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">${
     s.itens.map(c=>{
@@ -4319,7 +4365,9 @@ function levDesenhaFicha(){
           oninput="levNum('${c.id}',this.value,this)" onblur="levNumBlur(this,'${c.id}','${c.tipo}')">
         <div id="lev-warn-${c.id}" style="display:none;font-size:10.5px;color:var(--amber);font-weight:700;margin-top:2px">⚠ Este campo é só para o número — escreva texto no campo de texto da seção (nada foi salvo aqui).</div>
         <div style="font-size:10.5px;color:var(--gray)">Onde achar: ${esc(c.o)}</div></div>`;}).join("")}</div></div>`).join("");
-  levChips();}
+  levChips();
+  // cadastro incompleto na ficha: carrega as cidades do estado já conhecido
+  if(ge("levcad-uf")&&ge("levcad-uf").value&&ge("levcad-mun"))carregarCidades("levcad-uf","levcad-mun",(E._lev.cad||{}).municipio||"").catch(()=>{});}
 // ---- aba 2: o parecer
 function levDesenhaParecer(){
   const box=ge("lev-v-par");if(!box||!E._lev)return;
@@ -4415,7 +4463,7 @@ function levParecerHTML(paraWord){
       <div style="font-size:9pt">${esc(cli.nome)}${cli.mun?" · "+esc(cli.mun):""}</div>
       <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj)} · ${L.variante==="COM"?"cliente com contrato ativo":"prospecção"} · gerado em ${hoje} por ${esc(E.perfil.nome_sistema)}</div></td></tr></table>
     ${h3("1. Dados cadastrais")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${li("Regime tributário",cli.regime?esc(cli.regime):'<b style="color:#B07412">— não consta no cadastro —</b>')}${(L.cad&&L.cad.porte)?li("Porte",esc(L.cad.porte)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${(L.cad&&L.cad.vertical)?li("Verticais / contratos",esc(L.cad.vertical)):""}${levCadTemTax(L.cad)?li("TAX (recuperação de créditos)","contratada"+(L.cad.tax_status?" · esteira: "+esc(L.cad.tax_status):"")):""}${(L.cad&&L.cad.franqueado)?li("Franqueado",esc(L.cad.franqueado)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Razão social",esc(cli.nome))}${li("CNPJ",esc(cli.cnpj))}${cli.mun?li("Município/UF",esc(cli.mun)):""}${li("Regime tributário",cli.regime?esc(cli.regime):'<b style="color:#B07412">— não consta no cadastro —</b>')}${(L.cad&&L.cad.porte)?li("Porte",esc(L.cad.porte)):""}${(L.cad&&L.cad.cnae)?li("CNAE principal",esc(L.cad.cnae)):""}${cli.ecac?li("e-CAC",esc(cli.ecac)):""}${(L.cad&&L.cad.vertical)?li("Verticais / contratos",esc(L.cad.vertical)):""}${levCadTemTax(L.cad)?li("TAX (recuperação de créditos)","contratada"+(L.cad.tax_status?" · esteira: "+esc(L.cad.tax_status):"")):""}${(L.cad&&L.cad.franqueado)?li("Franqueado",esc(L.cad.franqueado)):""}${li("CPEN",x.x_cpen==="Não"?"Não utiliza":(x.cpen?"válida até "+brData(x.cpen):"—"))}${li("Situação cadastral do CNPJ",x.x_sit_cnpj?(x.x_sit_cnpj==="Ativa"?"Ativa":`<b style="color:#C0392B">${esc(x.x_sit_cnpj).toUpperCase()}</b>${(x.x_sit_cnpj_det||"").trim()?" — "+esc(x.x_sit_cnpj_det):""}`):"—")}</table>
     ${(L.cad&&(L.cad.resumo_venda||L.cad.estrategia||L.cad.status_pe))?`<p style="font-size:12px;background:#F0F6F9;border-left:4px solid #447F98;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#447F98">Contexto comercial (uso interno — não vai para o cliente):</b> ${L.cad.resumo_venda?"<b>Resumo da venda:</b> "+esc(L.cad.resumo_venda)+" ":""}${L.cad.status_pe?"<b>PE:</b> "+esc(L.cad.status_pe)+(L.cad.status_pi?" · <b>PI:</b> "+esc(L.cad.status_pi):"")+". ":""}${L.cad.estrategia?"<b>Estratégia (cadastro):</b> "+esc(L.cad.estrategia):""}</p>`:""}
     ${h3("2. Receita Federal")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Simples Nacional",F(v.rfb_simples??null))}${(v.rfb_simples_j!=null||v.rfb_simples_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_simples_j??0)+" · "+F(v.rfb_simples_m??0)):""}${li("Demais débitos (PIS, COFINS, IRPJ, CSLL…)",F(v.rfb_demais??null))}${(v.rfb_demais_j!=null||v.rfb_demais_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_demais_j??0)+" · "+F(v.rfb_demais_m??0)):""}${li("Previdenciário",F(v.rfb_prev??null))}${(v.rfb_prev_j!=null||v.rfb_prev_m!=null)?li("&nbsp;&nbsp;↳ juros / multa",F(v.rfb_prev_j??0)+" · "+F(v.rfb_prev_m??0)):""}${li("<b>Total em conta corrente — RFB</b>","<b>"+F(levTotalRFB())+"</b>")}</table>
@@ -9067,7 +9115,7 @@ async function verCaso(id,linha){const c=E._casos.find(x=>x.id_encerrado===id&&x
   const docsOutros=docs.filter(d=>!docsTar.includes(d));
   const dados=`<div class="bloco"><div class="bloco-t">Dados do caso</div><div class="dados">
       <div><b>Operação:</b> ${esc(c.operacao||"—")}</div><div><b>Assessor:</b> ${esc(c.assessor||"—")}</div>
-      <div><b>Head:</b> ${esc(c.head||"—")}</div><div><b>CNPJ/CPF:</b> ${docSpan(c.cnpj_cpf,"—")}</div>
+      <div><b>Head:</b> ${esc(c.head||"—")}</div><div><b>CNPJ/CPF:</b> ${docSpan(c.cnpj_cpf,"—")}</div><div><b>CNAE:</b> ${esc(c.cnae||"—")}</div>
       <div><b>Início:</b> ${brData(c.data_inicio_dt)||esc(c.data_inicio||"—")}</div>
       <div><b>Arquivado em:</b> ${brData(c.data_encerramento_dt)||esc(c.data_encerramento||"—")}</div>
       ${c.resultado_judicial?`<div><b>Resultado:</b> ${esc(c.resultado_judicial)}</div>`:""}
@@ -10335,6 +10383,7 @@ function toggleEd(id){
     <div style="grid-column:1/-1"><label style="font-size:11px">Tipo(s) de contrato (marque quantos precisar)</label>${vertCheckboxes("edvert-"+id,c.vertical)}</div>
     <div><label style="font-size:11px">&#128197; Entrou na casa</label><input type="date" class="fsel" id="ed-inicio-${id}" value="${esc(String(c.data_inicio_dt||"").slice(0,10))}" style="width:100%;margin-bottom:6px"></div>
     <div><label style="font-size:11px">Regime</label>${sel("regime",REGIMES,c.regime)}</div>
+    <div><label style="font-size:11px">CNAE principal</label>${inp("cnae",c.cnae,"0000-0/00 — descrição")}</div>
     ${E.perfil.head_sim?`<div style="grid-column:1/-1"><label style="font-size:11px" title="Advogada da carteira — só heads alteram; as tarefas ativas acompanham">&#9878; Head responsável</label>${sel("headcli",["Danielly","Bruna","Eduarda"],String(c.head||"").trim())}</div>`:""}
     <div><label style="font-size:11px">CAPAG</label>${sel("capag",["A","B","C","D","SEM ACESSO","sem ecac"],c.capag)}</div>
     <div><label style="font-size:11px">&#128273; e-CAC</label><select class="fsel" id="ed-ecacsel-${id}" style="width:100%;margin-bottom:6px">
@@ -10389,7 +10438,7 @@ async function mesclarCliente(fica,some){
   toast("Cadastros mesclados — registrado no histórico do cliente.","ok");telaClientes();}
 async function salvarCliente(id){
   const g=k=>{const el=ge(`ed-${k}-${id}`);return el?el.value:undefined;};
-  const campos={};["regime","capag","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
+  const campos={};["regime","capag","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint","cnae"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
   // 🔑 e-CAC: seleção + complemento viram um valor só (30/11/2026)
   const ecS=g("ecacsel"),ecO=g("ecacobs");
   if(ecS!==undefined&&ecO!==undefined)campos.e_cac=ecacJunta(ecS,ecO);
@@ -12735,6 +12784,7 @@ async function buscarCNPJ(cnpjId,nomeId,ufId,munId,statusId){
 // do form de cliente novo (sem sobrescrever o que já estiver preenchido). Bruna, 01/10
 function aplicarSimplesNC(d,st){
   const reg=ge("nc-reg"),res=ge("nc-res");
+  E._ncCnae=cnaeDeReceita(d);E._ncPorte=porteDeReceita(d);   // CNAE + porte (07/12/2026)
   if(!reg&&!res)return; // só no formulário de cliente novo
   const brD=s=>{const m=String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:"";};
   let nota="",curto="";
@@ -13146,7 +13196,7 @@ async function criarClienteTarefa(){
     const ecacST=ecacValor();if(ecacST===null)return;
     try{const rc=await DB.criarCliente({nome,cnpj,head:ge("nc-head").value,vertical:vertValor("nc-vert"),inicio:ge("nc-inicio").value,
       situacao:ge("nc-sit").value,regime:ge("nc-reg").value,municipio:ge("nc-mun").value,uf:ge("nc-uf").value,
-      resumo:ge("nc-res").value,prazo_simples:ge("nc-simples")?ge("nc-simples").value:""});
+      resumo:ge("nc-res").value,prazo_simples:ge("nc-simples")?ge("nc-simples").value:"",porte:E._ncPorte||"",cnae:E._ncCnae||""});
       if(ecacST)await DB.clienteUpdate(rc.id,{e_cac:ecacST});
       toast(`✓ Cliente ${rc.id} cadastrado (sem tarefa).`,"ok");}
     catch(e){toast("Erro: "+e.message,"erro");return;}
@@ -13164,7 +13214,7 @@ async function criarClienteTarefa(){
   try{
     const rc=await DB.criarCliente({nome,cnpj,head:ge("nc-head").value,vertical:vertValor("nc-vert"),inicio:ge("nc-inicio").value,
       situacao:ge("nc-sit").value,regime:ge("nc-reg").value,municipio:ge("nc-mun").value,uf:ge("nc-uf").value,
-      resumo:ge("nc-res").value,prazo_simples:ge("nc-simples")?ge("nc-simples").value:""});
+      resumo:ge("nc-res").value,prazo_simples:ge("nc-simples")?ge("nc-simples").value:"",porte:E._ncPorte||"",cnae:E._ncCnae||""});
     if(ecacNC)await DB.clienteUpdate(rc.id,{e_cac:ecacNC});
     const rt=await DB.criarTarefa({id_cliente:rc.id,cliente:nome,cnpj,head:ge("nc-head").value,
       operacao:op,check:chk,assessor:ge("nc-ass").value,
