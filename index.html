@@ -3994,7 +3994,9 @@ function levFichaDef(v){
      {id:"divida_estadual",tipo:"num",r:"Dívida estadual (0 se não houver)",o:"SEFAZ do estado",so:()=>!levEstSemAcesso()},
      // Dívida municipal (Bruna, 07/12/2026): OPCIONAL — não trava a ficha; quem
      // quiser precificar a regularização municipal preenche e marca o produto.
-     {id:"divida_municipal",tipo:"num",r:"Dívida municipal — ISS, IPTU, taxas (opcional)",o:"Portal de dívida ativa do município — só se for precificar a regularização municipal",opc:true},
+     // Bruna (07/12/2026): "sem acesso" também para os débitos municipais
+     {id:"x_mun_acesso",tipo:"seg",r:"Débitos municipais — consulta",ops:LEV_MUN_ACESSOS,opc:true},
+     {id:"divida_municipal",tipo:"num",r:"Dívida municipal — ISS, IPTU, taxas (opcional)",o:"Portal de dívida ativa do município — só se for precificar a regularização municipal",opc:true,so:()=>!levMunSemAcesso()},
      {tipo:"autoGlobal"},
      {id:"neg_pgfn",tipo:"rep",r:"Negociações/parcelamentos ATIVOS na PGFN (dívida suspensa)",o:"Regularize, negociações"},
      {id:"pgfn_adesao_prazo",tipo:"date",r:"Prazo de adesão da negociação disponível na PGFN (se houver)",o:"Regularize — prazo do edital/negociação",opc:true},
@@ -4182,6 +4184,9 @@ function levTxt(id,val){E._lev.x[id]=val;levSalvaAgenda();levResumoCard();}
 // débitos estaduais sem consulta (Madu, 07/12/2026)
 const LEV_EST_ACESSOS=["Consultada","Sem acesso: exige certificado digital","Sem acesso: exige login e senha da SEFAZ"];
 function levEstSemAcesso(){const x=(E._lev||{}).x||{};return /^Sem acesso/.test(x.x_est_acesso||"");}
+const LEV_MUN_ACESSOS=["Consultada","Sem acesso: exige certificado digital","Sem acesso: exige login e senha da prefeitura"];
+function levMunSemAcesso(){const x=(E._lev||{}).x||{};return /^Sem acesso/.test(x.x_mun_acesso||"");}
+const levMunAcessoRot=()=>{const x=(E._lev||{}).x||{};return /certificado/i.test(x.x_mun_acesso||"")?"o certificado digital da empresa":"o login e a senha do portal da prefeitura";};
 const levEstAcessoRot=()=>{const x=(E._lev||{}).x||{};return /certificado/i.test(x.x_est_acesso||"")?"o certificado digital da empresa":"o login e a senha da SEFAZ estadual";};
 // CDAs (Raquel, 07/12/2026): l.cdas = [{n:"nº", v:valor, s:situação, o:obs}]
 const LEV_CDA_SITS=["Em cobrança","Prescrita","Protestada","Parcelada/negociada","Suspensa (discussão)","Garantida"];
@@ -4472,8 +4477,9 @@ function levParecerHTML(paraWord){
     ${h4("Simulação de regularização direta na RFB")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Entrada/pedágio exigido",F(v.pedagio_rf??null))}${li("Parcelamento simulado",v.rfb_sim_parcela!=null?(v.rfb_sim_n||"—")+"x de "+F(v.rfb_sim_parcela):"—")}</table>
     ${h3("3. PGFN")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",levEstSemAcesso()?`<b style="color:#8A6D3B">não consultada — exige ${esc(levEstAcessoRot())}</b>`:F(v.divida_estadual??null))}${(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN"+(levEstSemAcesso()?"":" + Estadual")+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",levEstSemAcesso()?`<b style="color:#8A6D3B">não consultada — exige ${esc(levEstAcessoRot())}</b>`:F(v.divida_estadual??null))}${levMunSemAcesso()?li("Dívida municipal",`<b style="color:#8A6D3B">não consultada — exige ${esc(levMunAcessoRot())}</b>`):(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN"+(levEstSemAcesso()?"":" + Estadual")+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
     ${levEstSemAcesso()?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Débitos estaduais não verificados:</b> a consulta na SEFAZ do estado exige ${esc(levEstAcessoRot())}, que não está disponível. A ausência dessa informação <b>não significa que a empresa não possui pendências estaduais</b>. Para concluir a análise, é necessário disponibilizar esse acesso.</p>`:""}
+    ${levMunSemAcesso()?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Débitos municipais não verificados:</b> a consulta no portal do município exige ${esc(levMunAcessoRot())}, que não está disponível. A ausência dessa informação <b>não significa que a empresa não possui pendências municipais</b> (ISS, IPTU, taxas). Para concluir a análise, é necessário disponibilizar esse acesso.</p>`:""}
     ${(()=>{const rows=levCdaUteis();if(!rows.length)return "";
       const porSit={};rows.forEach(r=>{const s=r.s||"Sem situação";porSit[s]=porSit[s]||{n:0,v:0};porSit[s].n++;porSit[s].v=ORC.r2(porSit[s].v+(r.v||0));});
       const corSit=s=>/prescrit/i.test(s)?"#1E8449":/protest/i.test(s)?"#C0392B":"#1A2E38";
