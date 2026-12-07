@@ -618,7 +618,10 @@ CORRETORES = ["Malu", "Madu", "Ygor"]
 # todas as heads seguem o mesmo fluxo. Só estes ANTIGOS (set/out 2026) ficam
 # com ela até ela mesma devolver; o robô não os redireciona.
 CORR_TRAVADAS_DANI = ["OP-0722", "OP-0826", "OP-0864", "OP-0929",
-                      "OP-0946", "OP-0964", "OP-1057", "OP-1517"]
+                      "OP-0946", "OP-0964", "OP-1057", "OP-1517",
+                      # NEO SISTEMAS (Bruna, 07/12/2026): fica com a Dani
+                      # enquanto o parecer do sistema está sendo ajustado
+                      "OP-2675"]
 
 
 def escalar_correcoes_vencidas():
