@@ -1192,6 +1192,9 @@ const S = {
   async propostaApagar(id){const hid=await novoIdS("HIS");
     const ok=await rpcS("apagar_proposta",{p_id:id,p_hist_id:hid});
     if(!ok)throw new Error("proposta não encontrada");return{ok:true};},
+  // lixeira (sql/192): a head vê o que foi apagado e restaura em um clique
+  async lixeiraPropostas(){return (await rpcS("lixeira_propostas",{}))||[];},
+  async propostaRestaurar(id){const hid=await novoIdS("HIS");return rpcS("proposta_restaurar",{p_id:id,p_hist_id:hid});},
   async propostaRecusar(d){
     const u={status:"Recusada",motivo_perda:d.motivo||""};
     if(d.log)u.negociacao_log=d.log;
@@ -3260,7 +3263,7 @@ async function painelParaCorrigir(alvoId){
           <span style="font-size:11px;color:${cor};font-weight:600;margin-left:6px">${txt}</span></div>
         <span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
           ${t.correcao_link?(urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" style="font-size:11px;color:var(--dani)">&#128193; Pasta</a>`:`<span style="font-size:11px;color:var(--gray)" title="${esc(t.correcao_link)}">&#128206; ${/anex/i.test(t.correcao_link)?"anexado na tarefa":"sem link válido"}</span>`):""}
-          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA (versão comercial); se ainda não foi gerado, baixa o levantamento preenchido pelo assessor">&#10024; Parecer (Word)</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu na ficha, campo a campo">&#128203; Dados</button>`:""}
+          ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')" title="documento comercial elaborado pela IA, destinado ao cliente">&#10024; Parecer Word</button> <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','interno')" title="tudo que o assessor preencheu + precificação + divisão de honorários (venda conjugada) + parecer de trabalho — uso interno">&#128221; Levantamento Interno</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu na ficha, campo a campo">&#128203; Dados</button>`:""}
           <button class="btn btp btsm" onclick="devolverCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#8617; Devolver ao assessor</button>
           ${E.perfil.head_sim?`<button class="btn bts btsm" onclick="repassarCorrecao('${esc(t.id_tarefa)}')" title="manda a correção para outra pessoa — o link e a justificativa ficam">&#128101; Repassar</button>`:""}
           ${(E.perfil.head_sim&&d<0)?`<button class="btn bts btsm" onclick="puxarCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#9995; ${String(t.correcao_head||"").toLowerCase()===meu?"Renovar prazo (1d útil)":"Puxar para mim"}</button>`:""}</span></div>
@@ -3512,8 +3515,8 @@ function desenharCard(t,hist){
     <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">O que o responsável preencheu fica guardado no card — veja na tela ou baixe os documentos.</div>
     <div class="linha-acao" style="flex-wrap:wrap">
       <button class="btn btp btsm" onclick="levVerDados('${esc(t.id_tarefa)}')">&#128203; Ver dados preenchidos</button>
-      <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','doc')">&#128196; Parecer salvo (Word)</button>
-      <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')">&#10024; Versão comercial (Word)</button></div></div>`;
+      <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')" title="documento comercial elaborado pela IA, destinado ao cliente">&#10024; Parecer Word</button>
+      <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','interno')" title="tudo que o assessor preencheu + precificação + divisão de honorários (venda conjugada) + parecer de trabalho — uso interno">&#128221; Levantamento Interno</button></div></div>`;
   if(t.supervisao)h+=`<div class="bloco"><div class="bloco-t">Orientação da head</div>
     <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:9px;padding:9px 12px;font-size:13px;color:#1E40AF;white-space:pre-line">${esc(t.supervisao)}</div></div>`;
   // andamento
@@ -3774,7 +3777,13 @@ const P={EXITO_PCT:.20,SO_AVISTA:.20,SO_BOLETO:.30,LIQ_PCT:.10,CRED_PCT:.30,
   // Regularização municipal (Madu/Bruna, 07/12/2026): 3% a 5% do débito ou o
   // padrão de 1.500 — virou faixas progressivas (5% até 100 mil, 4% até 500 mil,
   // 3% acima) com piso de 1.500. Débito até 30 mil cai no piso.
-  MUN_FAIXAS:[[100000,.05],[500000,.04],[Infinity,.03]],MUN_PISO:1500};
+  MUN_FAIXAS:[[100000,.05],[500000,.04],[Infinity,.03]],MUN_PISO:1500,
+  // PRF na venda conjugada (Madu, 07/12/2026): 2% a 5% da dívida total
+  // (RFB + PGFN + estadual + municipal) em faixas fixas, como o municipal.
+  // É SUGESTÃO para o campo "valor total" do PRF — o assessor pode ajustar.
+  PRF_FAIXAS:[[100000,.05],[500000,.04],[1000000,.03],[Infinity,.02]],
+  // divisão PI entre advogado e franqueado na conjugada (interno, nunca p/ cliente)
+  CONJ_DIVISOES:{"60/40":[.60,.40],"70/30":[.70,.30]}};
 const r2=v=>Math.round((v+Number.EPSILON)*100)/100;
 const fmt=v=>v==null?"—":v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
 function faixas(v,f){let t=0,ant=0;for(const[lim,pct]of f){if(v<=ant)break;t+=(Math.min(v,lim)-ant)*pct;ant=lim;}return t;}
@@ -4386,6 +4395,13 @@ function levDadosHTML(d,paraWord){
     const prfOn=String(x.prf_on||"")==="Sim";
     if((d.sel||[]).length||prfOn){const o=(d.sel||[]).length?ORC.orcar(d.sel,v):null;const pd=levPrfDados();
       h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Precificação</div><table style="width:100%;border-collapse:collapse">${(d.sel||[]).length?linha("Produtos marcados",esc(d.sel.map(k=>(LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k).join(", "))):""}${o&&o.totalFixo>0?linha("Investimento fixo à vista",F(o.totalFixo)):""}${prfOn?linha("PRF — Assessoria jurídica",esc(levPrfInvestimento()))+(pd.forma?linha("PRF — forma de pagamento",esc(pd.forma)):""):""}</table>`;}
+    // venda conjugada (PE + PI): divisão e sugestão do PRF — SÓ no levantamento interno
+    if(String(x.conj_on||"")==="Sim"){const r=levConjResumo();if(r){
+      const pagTxt=p=>p?`à vista ${F(p.avista)}; cartão 12x de ${F(p.cartao)}; boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:"—";
+      h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Venda conjugada — PE (PRF) + PI (interno) · uso interno</div><table style="width:100%;border-collapse:collapse">
+        ${linha("Opção A — divisão do PI (advogado / franqueado)",esc(r.div))}${linha("Investimento fixo do PI (sistema)",F(r.pi))}${linha("&nbsp;&nbsp;↳ parte do advogado ("+Math.round(r.pa*100)+"%)",F(r.adv))}${linha("&nbsp;&nbsp;↳ parte do franqueado ("+Math.round(r.pf*100)+"%)",F(r.franq))}
+        ${linha("Opção B — dívida total (RFB + PGFN + estadual + municipal)",F(r.sugBase))}${linha("&nbsp;&nbsp;↳ PRF sugerido pelas faixas (5% · 4% · 3% · 2%)",F(r.sugValor))}${r.sugPag?linha("&nbsp;&nbsp;↳ parcelamento (regra do motor)",esc(pagTxt(r.sugPag))):""}
+        ${r.prfTotal!=null?linha("&nbsp;&nbsp;↳ PRF informado pelo assessor",F(r.prfTotal))+linha("&nbsp;&nbsp;↳ parcelamento do informado",esc(pagTxt(r.prfPag))):""}</table>`;}}
   }catch(e){h=`<div style="font-size:12px;color:${paraWord?"#C0392B":"var(--red)"}">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
   E._lev=guarda;
   return h;}
@@ -4438,12 +4454,12 @@ async function levEmitirDocs(t,momento){
   L.v.rfb_total=levTotalRFB();
   const dados={v:L.v,x:L.x,l:L.l,sel:L.sel,aj:L.aj,variante:L.variante};
   const cab=`<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="background:#2C6E8A;color:#FFFFFF;padding:12px 16px">
-      <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA · RELATÓRIO DO LEVANTAMENTO</div>
+      <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA · LEVANTAMENTO INTERNO</div>
       <div style="font-size:14pt;font-weight:700;margin:3px 0 2px">${esc(nomeCli)}</div>
       <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj||"")} · ${esc(t.operacao||"")} · ${levVarianteRot(L.variante)} · preenchido por ${esc(E.perfil.nome_sistema)} · emitido em ${new Date().toLocaleDateString("pt-BR")}</div></td></tr></table>
       <p style="font-size:10.5pt;color:#607D8B">Parte 1 — todos os campos preenchidos na ficha, campo a campo. Parte 2 — o parecer montado a partir deles.</p>`;
   const miolo=cab+levDadosHTML(dados,true)+`<br clear="all" style="page-break-before:always">`+levParecerHTML(true);
-  const nomeWord=`Levantamento completo - ${nomeCli} - ${stamp}.doc`;
+  const nomeWord=`Levantamento Interno - ${nomeCli} - ${stamp}.doc`;
   const wordBlob=levDocBlob(miolo,nomeWord.replace(/\.doc$/,""));
   // 3) PDF da versão comercial
   let pdfBlob=null;const nomePdf=`Proposta Comercial - ${nomeCli} - ${stamp}.pdf`;
@@ -4482,8 +4498,26 @@ async function levBaixarSalvo(id,tipo){
   let reg;try{reg=await DB.levantamentoDe(id);}catch(e){toast("Erro: "+e.message,"erro");return;}
   const d=(reg&&reg.dados)||{};
   if(tipo==="auto")tipo=(d.vc&&d.vc.html)?"vc":"doc";
+  // 📝 Levantamento Interno (Madu/Dani, 07/12/2026): todos os campos preenchidos +
+  // precificação + venda conjugada (divisão PI, PRF sugerido) + o parecer salvo.
+  // É o documento da equipe; o "Parecer Word" é o da IA para o cliente.
+  if(tipo==="interno"){
+    if(!d.v&&!d.x){toast("Esta tarefa não tem ficha preenchida salva.","erro");return;}
+    const t=(E.atual&&E.atual.id_tarefa===id)?E.atual:((E.tarefas||[]).find(x=>x.id_tarefa===id)||{id_tarefa:id});
+    const guardaAtual=E.atual;if(!E.atual||E.atual.id_tarefa!==id)E.atual=t;
+    let miolo;
+    try{const cli=levCliente();const nome=(cli.nome||t.cliente||id).slice(0,60);
+      const cab=`<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="background:#2C6E8A;color:#FFFFFF;padding:12px 16px">
+        <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA · LEVANTAMENTO INTERNO</div>
+        <div style="font-size:14pt;font-weight:700;margin:3px 0 2px">${esc(nome)}</div>
+        <div style="font-size:8.5pt;opacity:.92">${esc(cli.cnpj||"")} · ${esc(t.operacao||"")} · ${levVarianteRot(d.variante||"COM")} · emitido em ${new Date().toLocaleDateString("pt-BR")} por ${esc(E.perfil.nome_sistema)} · uso interno, não enviar ao cliente</div></td></tr></table>
+        <p style="font-size:10.5pt;color:#607D8B">Parte 1 — tudo que o assessor preencheu, campo a campo, com precificação e condições (divisão de honorários quando houver venda conjugada). Parte 2 — o parecer de trabalho salvo.</p>`;
+      miolo=cab+levDadosHTML(d,true)+(d.doc&&d.doc.html?`<br clear="all" style="page-break-before:always">`+d.doc.html:`<p style="color:#607D8B;font-size:12px">— parecer de trabalho ainda não salvo nesta tarefa —</p>`);}
+    finally{E.atual=guardaAtual;}
+    levDownloadDoc(miolo,"Levantamento Interno - "+((t.cliente||id).slice(0,60)));
+    toast("✓ Levantamento Interno baixado.","ok");return;}
   const o=tipo==="vc"?d.vc:d.doc;
-  if(!o||!o.html){toast(tipo==="vc"?"Esta tarefa não tem versão comercial gerada.":"Esta tarefa não tem parecer salvo — a ficha pode não ter sido preenchida.","erro");return;}
+  if(!o||!o.html){toast(tipo==="vc"?"A IA ainda não gerou o parecer desta tarefa — abra a ficha e clique em ✨ Gerar versão comercial, ou baixe o Levantamento Interno.":"Esta tarefa não tem parecer salvo — a ficha pode não ter sido preenchida.","erro");return;}
   levDownloadDoc(o.html,(tipo==="vc"?"Proposta Comercial - ":"Levantamento - ")+id);
   const rot=tipo==="vc"?"✓ Parecer da IA baixado":"✓ Levantamento baixado (a IA ainda não gerou o parecer desta tarefa)";
   toast(rot+" — versão salva em "+new Date(o.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+(o.autor?" por "+o.autor:""),"ok");}
@@ -4589,6 +4623,52 @@ function levPrfSecaoTexto(){
   return PRF_TEXTO.titulo+"\n"+PRF_TEXTO.abertura+"\n"+PRF_TEXTO.frentes.map(([t,x])=>t+" "+x).join("\n")
     +"\n"+PRF_TEXTO.garantia.join(" ")+"\nInvestimento. "+levPrfInvestimento()+" "+PRF_TEXTO.exito;}
 function levPrfToggle(on){const L=E._lev;if(!L)return;L.x.prf_on=on?"Sim":"Não";levSalvaAgenda();levResumoCard();levDesenhaPre();}
+// ---- VENDA CONJUGADA = PE (PRF) + PI (interno) — Madu/Dani/Bruna, 07/12/2026.
+// Tudo daqui é INTERNO: sai no Levantamento Interno (Word/📋 Dados), nunca no
+// parecer do cliente nem no texto que vai para a IA.
+function levConjOn(){const L=E._lev;return !!(L&&L.x&&L.x.conj_on==="Sim");}
+function levConjDiv(){const L=E._lev||{};const d=(L.x||{}).conj_div;return ORC.P.CONJ_DIVISOES[d]?d:"60/40";}
+// PRF sugerido pelas faixas sobre a dívida total (RFB + PGFN + estadual + municipal)
+function levPrfSugerido(){const base=levTotalGlobal();if(base<=0)return{base:0,valor:0};
+  return{base,valor:ORC.r2(ORC.faixas(base,ORC.P.PRF_FAIXAS))};}
+// resumo da conjugada: PI fixo calculado pelo sistema e a divisão; PRF sugerido × informado
+function levConjResumo(){
+  const L=E._lev;if(!L)return null;
+  const o=L.sel.length?levAplicaAjustes(ORC.orcar(L.sel,L.v)):{totalFixo:0};
+  const div=levConjDiv(),[pa,pf]=ORC.P.CONJ_DIVISOES[div];
+  const pi=o.totalFixo||0,sug=levPrfSugerido(),pd=levPrfDados();
+  return{div,pa,pf,pi,adv:ORC.r2(pi*pa),franq:ORC.r2(pi*pf),sugBase:sug.base,sugValor:sug.valor,
+    prfTotal:pd.total,prfPag:pd.total!=null?ORC.pag(pd.total):null,sugPag:sug.valor>0?ORC.pag(sug.valor):null};}
+function levConjToggle(on){const L=E._lev;if(!L)return;L.x.conj_on=on?"Sim":"Não";if(on&&!L.x.conj_div)L.x.conj_div="60/40";levSalvaAgenda();levDesenhaPre();}
+function levConjUsarSugestao(){const L=E._lev;if(!L)return;const s=levPrfSugerido();if(s.valor<=0)return toast("Sem dívida total na ficha — não há base para sugerir o PRF.","erro");
+  L.x.prf_on="Sim";L.v.prf_total=s.valor;L.dirty=true;levSalvaAgenda();levDesenhaPre();toast("✓ Valor sugerido do PRF levado para o campo 'Valor total do contrato' — ajuste se quiser.","ok");}
+function levConjHTML(){
+  const F=ORC.fmt,on=levConjOn();
+  const franq=/franqueado/i.test((E.atual||{}).operacao||"");
+  let corpo="";
+  if(on){const r=levConjResumo();
+    const pagTxt=p=>p?`à vista ${F(p.avista)} · cartão 12x de ${F(p.cartao)} · boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:"—";
+    corpo=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px">
+      <div><div style="font-size:12px;font-weight:700;margin-bottom:3px">Divisão do PI (advogado / franqueado)</div>
+        <select class="fsel" style="margin:0;width:100%" onchange="levTxt('conj_div',this.value);levDesenhaPre()">${Object.keys(ORC.P.CONJ_DIVISOES).map(k=>`<option ${k===r.div?"selected":""}>${k}</option>`).join("")}</select>
+        <div style="font-size:10.5px;color:var(--gray)">padrão 60/40; alguns franqueados são 70/30 — critério a confirmar com a Bruna</div></div>
+      <div class="painel" style="margin:0;padding:9px 11px;background:var(--ice)">
+        <div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dani)">Opção A — PI (interno) ${r.div}</div>
+        <div style="font-size:12px;line-height:1.7">Investimento fixo do PI (sistema): <b style="font-family:'DM Mono'">${r.pi>0?F(r.pi):"— marque os produtos"}</b><br>
+          Advogado (${Math.round(r.pa*100)}%): <b style="font-family:'DM Mono'">${F(r.adv)}</b> · Franqueado (${Math.round(r.pf*100)}%): <b style="font-family:'DM Mono'">${F(r.franq)}</b></div></div>
+      <div class="painel" style="margin:0;padding:9px 11px;background:#FBF7FF">
+        <div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--roxo)">Opção B — PRF (2% a 5% da dívida total)</div>
+        <div style="font-size:12px;line-height:1.7">Dívida total (RFB + PGFN + estadual + municipal): <b style="font-family:'DM Mono'">${r.sugBase>0?F(r.sugBase):"—"}</b><br>
+          Sugerido pelas faixas (5% até 100 mil · 4% até 500 mil · 3% até 1 milhão · 2% acima): <b style="font-family:'DM Mono'">${r.sugValor>0?F(r.sugValor):"—"}</b><br>
+          <span style="font-size:11px;color:var(--gray)">${pagTxt(r.sugPag)}</span>
+          ${r.prfTotal!=null?`<br>Informado no PRF: <b style="font-family:'DM Mono'">${F(r.prfTotal)}</b> <span style="font-size:11px;color:var(--gray)">(${pagTxt(r.prfPag)})</span>`:""}</div>
+        ${r.sugValor>0?`<button class="btn bts btsm" style="margin-top:6px" onclick="levConjUsarSugestao()">Usar ${F(r.sugValor)} como valor total do PRF</button>`:""}</div></div>
+      <div style="font-size:10.5px;color:var(--gray);margin-top:6px">🔒 Essas contas ficam só no <b>Levantamento Interno</b> (Word para a head e 📋 Dados). Não entram no parecer do cliente nem no texto enviado à IA.</div>`;}
+  return `<div class="painel" style="border-left:4px solid ${on?"var(--dani)":"var(--border)"};margin:4px 0 12px;${franq&&!on?"background:#F3F9FC":""}">
+    <label style="display:flex;gap:9px;align-items:center;cursor:pointer">
+      <input type="checkbox" ${on?"checked":""} style="width:17px;height:17px" onchange="levConjToggle(this.checked)">
+      <span><b style="font-size:13px">Venda conjugada — PE (PRF) + PI (interno)</b> <span class="tag tm">interno</span><br>
+      <span style="font-size:11px;color:var(--gray)">marque quando a proposta sai junto com o PRF do franqueado: o levantamento interno mostra a divisão do PI e a sugestão de valor do PRF.${franq?' <b style="color:var(--dani)">Pedido de franqueado: costuma ser conjugada.</b>':""}</span></span></label>${corpo}</div>`;}
 function levPrfHTML(){
   const L=E._lev,F=ORC.fmt,on=levPrfOn(),d=levPrfDados();
   const franq=/franqueado/i.test((E.atual||{}).operacao||"");
@@ -4689,6 +4769,7 @@ function levDesenhaPre(){
     <div class="bloco-t">O que vai na proposta? (pode mais de um)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-bottom:12px">${prods}</div>
     ${levPrfHTML()}
+    ${levConjHTML()}
     <div class="bloco-t">Números do caso</div>${campos}
     <div class="bloco-t" style="margin-top:12px">Validade da proposta</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -7287,7 +7368,7 @@ function desenhaCorrCentral(ts){
       return `<div class="linha-item"><span style="font-size:12.5px;cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')">
         ${chegouHj(t)?'<span class="tag tek">chegou hoje</span> ':""}<b>${esc(t.cliente)}</b> · ${esc(t.operacao||"")} · &#128100; ${esc(t.assessor||"")} ${pr}</span>
         <span style="white-space:nowrap">${t.correcao_link&&urlPasta(t.correcao_link)?`<a href="${esc(urlPasta(t.correcao_link))}" target="_blank" onclick="salvarPastaSeVazia('${esc(t.id_cliente||"")}','${esc(urlPasta(t.correcao_link))}')" class="btn bts btsm" style="text-decoration:none">&#128193; Pasta</a> `:t.correcao_link?'<span style="font-size:10.5px;color:var(--gray)">&#128206; anexo no card</span> ':""}
-        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','auto')" title="baixa o parecer elaborado pela IA; se ainda não foi gerado, baixa o levantamento preenchido">&#10024; Word</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu, campo a campo">&#128203; Dados</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
+        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')" title="documento comercial elaborado pela IA, destinado ao cliente">&#10024; Parecer Word</button> <button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','interno')" title="tudo que o assessor preencheu + precificação + divisão de honorários (venda conjugada) + parecer de trabalho — uso interno">&#128221; Levantamento Interno</button> <button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu, campo a campo">&#128203; Dados</button> `:""}<button class="btn bts btsm" onclick="abrirTarefa('${esc(t.id_tarefa)}')">corrigir</button></span></div>`;}).join("")}
     <div style="font-size:10.5px;color:var(--gray);margin-top:4px">${E.perfil.head_sim?`Passou do prazo de retorno, a correção sai daqui (${vencidas.length} já saíram hoje por prazo${vencidas.length?" — estão no painel Para Corrigir do Minhas Tarefas":""}).${minhas.some(travada)?" As antigas travadas com você continuam aqui até serem devolvidas.":""}`:`Correção vencida continua à vista e conta como <b style="color:var(--red)">atraso de quem corrige</b> — devolva o quanto antes.`}</div></div>`;
 }
 // 🔁 Central da head (Bruna, 19/09/2026): pedidos de redirecionamento para
@@ -10180,7 +10261,8 @@ async function telaPropostas(){
         ${[...ETAPAS_PROP,"Aceita","Recusada"].map(s=>`<option>${s}</option>`).join("")}</select>
       <select class="fsel" id="pp-or" onchange="desenhaProps()"><option value="">Todas origens</option>
         ${["Cliente Villela (carteira)","Franqueado","Indicação de Parceiro","T2 (SDRs Lauren)","Backoffice","Prospecção direta"].map(s=>`<option>${s}</option>`).join("")}</select>
-      <button class="btn btp btsm" onclick="abrirProposta()">+ Lançar proposta</button></div>
+      <button class="btn btp btsm" onclick="abrirProposta()">+ Lançar proposta</button>
+      ${E.perfil.head_sim?`<button class="btn bts btsm" title="Propostas apagadas nos últimos 90 dias — restaure em um clique" onclick="abrirLixeiraProps()">&#128465; Lixeira</button>`:""}</div>
     <div id="pp-lista"></div>`;
   desenhaProps();
 }
@@ -10286,7 +10368,25 @@ async function apagarProposta(id){
   const p=E._propMap[id];if(!p)return;
   if(!confirm(`🗑 APAGAR a proposta ${id}?\n\n${p.cliente} · ${p.produtos||"—"} · etapa ${p.status||"—"}\n\nUse só para lançamento errado ou duplicado. A proposta some das telas e dos números; um retrato dela (valor, etapa e linha do tempo) fica gravado no histórico do cliente.\n\nEsta ação NÃO tem desfazer.`))return;
   try{await DB.propostaApagar(id);}catch(e){toast("Erro: "+e.message,"erro");return;}
-  toast("Proposta apagada — retrato registrado no histórico do cliente.","ok");recarregarTelaAtual();
+  toast("Proposta apagada — foi para a lixeira (a head restaura em Propostas → 🗑 Lixeira).","ok");recarregarTelaAtual();
+}
+// 🗑 Lixeira de propostas (Bruna, 07/12/2026, sql/192): só heads. Lista o que
+// foi apagado nos últimos 90 dias e devolve a proposta inteira em um clique.
+async function abrirLixeiraProps(){
+  let ls;try{ls=await DB.lixeiraPropostas();}catch(e){return toast("Erro: "+e.message,"erro");}
+  const corpo=!ls.length?`<div class="vazio">Nada na lixeira — nenhuma proposta apagada nos últimos 90 dias.</div>`
+    :ls.map(l=>`<div class="painel" style="padding:10px 12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><b style="color:var(--navy)">${esc(l.cliente||"—")}</b> <span style="font-size:11px;color:var(--gray);font-family:'DM Mono'">${esc(l.id_proposta)}</span>
+          <div style="font-size:12px">&#128230; ${esc(l.produtos||"—")} · R$ ${esc(l.valor||"—")} · etapa: ${esc(l.status||"—")}</div>
+          <div style="font-size:11px;color:var(--gray)">apagada por <b>${esc(l.apagada_por||"—")}</b> em ${l.apagada_em?new Date(l.apagada_em).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—"} · lançada por ${esc(l.executor||"—")}</div></div>
+        <button class="btn btg btsm" onclick='restaurarProp(${JSON.stringify(l.id_proposta)})'>&#9851; Restaurar</button></div></div>`).join("");
+  modal2("&#128465; Lixeira de propostas","Tudo que foi apagado volta inteiro: valor, condições, etapa e linha do tempo. O histórico do cliente registra a restauração.",corpo);
+}
+async function restaurarProp(id){
+  if(!confirm(`♻️ Restaurar a proposta ${id}?\n\nEla volta às telas e aos números exatamente como estava quando foi apagada.`))return;
+  try{await DB.propostaRestaurar(id);}catch(e){return toast("Erro: "+e.message,"erro");}
+  toast("✓ Proposta "+id+" restaurada.","ok");fecharModal2();recarregarTelaAtual();
 }
 async function mudaStatusProp(id,status){
   // "Aceita" passa pelo mesmo portão do fechamento: confirmar o valor final
