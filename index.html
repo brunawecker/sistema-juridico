@@ -106,6 +106,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .tcc{font-size:13px;font-weight:600;color:var(--navy)}
 .tcm{display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap}
 .tco{font-size:11px;color:var(--gray)}
+.docnum{cursor:copy;border-bottom:1px dotted var(--gray)}
 .tag{font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px;text-transform:uppercase}
 .ti{background:var(--red-lt);color:var(--red)}.td2{background:var(--amber-lt);color:var(--amber)}
 .ts{background:#EDE9FE;color:#7C3AED}.tm{background:var(--gray-lt);color:var(--gray)}
@@ -278,6 +279,9 @@ const E = { perfil:null, emailTeste:null, view:null, tarefas:[], atual:null,
 
 const ge=id=>document.getElementById(id), ce=t=>document.createElement(t);
 const esc=s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+// CNPJ/CPF em listas: fica num elemento só dele para o clique copiar só os
+// números (Bruna, 07/12/2026 — "em Gestão de Clientes ainda não dá pra copiar")
+const docSpan=(v,fallback)=>String(v||"").trim()?`<span class="docnum" title="clique: copia só os números">${esc(v)}</span>`:esc(fallback||"");
 function toast(m,t){const e=ge("toast");e.textContent=m;e.className="mostra "+(t||"");setTimeout(()=>e.className="",3200);}
 // trava anti-clique-duplo nas gravações (caso ALGEMAS da Madu, 06/10/2026:
 // dois cliques em "Criar" = duas tarefas). Enquanto uma gravação roda, o
@@ -3916,13 +3920,18 @@ function levFichaDef(v){
    {t:"3 · PGFN",itens:[
      {id:"pgfn_total",tipo:"num",r:"Valor total inscrito em Dívida Ativa da União",o:"Regularize, dívida ativa"},
      {id:"pgfn_cobranca",tipo:"num",r:"Valor em cobrança (sem negociação)",o:"Regularize"},
-     {id:"divida_estadual",tipo:"num",r:"Dívida estadual (0 se não houver)",o:"SEFAZ do estado"},
+     // Madu (07/12/2026): nem todo estado mostra o débito em consulta pública —
+     // o assessor diz QUAL acesso falta e o parecer avisa o cliente.
+     {id:"x_est_acesso",tipo:"seg",r:"Débitos estaduais — consulta",ops:LEV_EST_ACESSOS,opc:true},
+     {id:"divida_estadual",tipo:"num",r:"Dívida estadual (0 se não houver)",o:"SEFAZ do estado",so:()=>!levEstSemAcesso()},
      // Dívida municipal (Bruna, 07/12/2026): OPCIONAL — não trava a ficha; quem
      // quiser precificar a regularização municipal preenche e marca o produto.
      {id:"divida_municipal",tipo:"num",r:"Dívida municipal — ISS, IPTU, taxas (opcional)",o:"Portal de dívida ativa do município — só se for precificar a regularização municipal",opc:true},
      {tipo:"autoGlobal"},
      {id:"neg_pgfn",tipo:"rep",r:"Negociações/parcelamentos ATIVOS na PGFN (dívida suspensa)",o:"Regularize, negociações"},
      {id:"pgfn_adesao_prazo",tipo:"date",r:"Prazo de adesão da negociação disponível na PGFN (se houver)",o:"Regularize — prazo do edital/negociação",opc:true},
+     // Raquel (07/12/2026): CDAs uma a uma, dizendo se está prescrita, protestada etc.
+     {id:"cdas",tipo:"cda",r:"CDAs — inscrições em dívida ativa, uma por linha (opcional)",o:"Regularize, inscrições — número, valor e situação; o parecer lista e soma por situação"},
      {id:"x_imped",tipo:"seg",r:"Impedimento de transacionar aplicado (ou risco pelas negociações ativas)?",ops:["Aplicado","Risco","Não"]},
      {id:"x_tese3",tipo:"seg",r:"Enquadra na tese da notificação na 3ª parcela?",ops:["Sim","Não","Avaliar"]},
      {id:"imped_queda",tipo:"date",r:"Data de queda do impedimento",o:"Regularize",so:()=>E._lev.x.x_imped==="Aplicado"},
@@ -3933,6 +3942,7 @@ function levFichaDef(v){
      {id:"capag_capacidade",tipo:"num",r:"CAPAG — capacidade de pagamento em 60 meses",o:"Regularize, tela da CAPAG",so:levCapagVis},
      {id:"capag_divida",tipo:"num",r:"CAPAG — valor total da dívida PGFN + RFB",o:"Mesma tela da CAPAG",so:levCapagVis},
      {tipo:"autoCapag"},
+     {id:"x_cda_sem_desc",tipo:"chk",r:"Sem desconto neste momento por causa da data de inscrição da CDA — a legislação vigente ainda não alcança essa inscrição; aguardar a atualização (novo edital)",o:"Regularize, simulação da transação",so:levCapagVis},
      {id:"desconto_hoje",tipo:"num",r:"Desconto disponível hoje (0 se não houver)",o:"Simulação com a CAPAG atual",so:levCapagVis},
      {id:"desconto_laudo",tipo:"num",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",so:levCapagVis},
      {id:"exec_fed",tipo:"int",r:"Nº de execuções fiscais federais",o:"PJe / sistemas dos tribunais"},
@@ -4095,6 +4105,20 @@ function levNumBlur(el,id,tipo){const v=E._lev.v[id];
   if(["exec_fed","exec_est","exec_mun","rfb_simples","rfb_demais","rfb_prev"].includes(id))levDesenhaFicha();}
 function levSeg(id,o){E._lev.x[id]=o;levSalvaAgenda();levDesenhaFicha();}
 function levTxt(id,val){E._lev.x[id]=val;levSalvaAgenda();levResumoCard();}
+// débitos estaduais sem consulta (Madu, 07/12/2026)
+const LEV_EST_ACESSOS=["Consultada","Sem acesso: exige certificado digital","Sem acesso: exige login e senha da SEFAZ"];
+function levEstSemAcesso(){const x=(E._lev||{}).x||{};return /^Sem acesso/.test(x.x_est_acesso||"");}
+const levEstAcessoRot=()=>{const x=(E._lev||{}).x||{};return /certificado/i.test(x.x_est_acesso||"")?"o certificado digital da empresa":"o login e a senha da SEFAZ estadual";};
+// CDAs (Raquel, 07/12/2026): l.cdas = [{n:"nº", v:valor, s:situação, o:obs}]
+const LEV_CDA_SITS=["Em cobrança","Prescrita","Protestada","Parcelada/negociada","Suspensa (discussão)","Garantida"];
+function levCdaSet(i,c,v,el){const row=E._lev.l.cdas[i];
+  if(c==="v"){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row.v=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
+  else row[c]=v;
+  levSalvaAgenda();levResumoCard();}
+function levCdaAdd(){if(!E._lev.l.cdas)E._lev.l.cdas=[];E._lev.l.cdas.push({n:"",v:null,s:"",o:""});levSalvaAgenda();levDesenhaFicha();}
+function levCdaDel(i){E._lev.l.cdas.splice(i,1);levSalvaAgenda();levDesenhaFicha();}
+function levCdaRows(){return ((E._lev||{}).l||{}).cdas||[];}
+const levCdaUteis=()=>levCdaRows().filter(r=>String(r.n||"").trim()||r.v!=null);
 const LEV_FUT_SEED=()=>[{t:"Valor da dívida",n:"",v:null},{t:"Desconto",n:"",v:null},{t:"Entrada",n:"",v:null},{t:"Parcelas 1ª a 12ª",n:"12x",v:null},{t:"Parcelas 13ª em diante",n:"",v:null}];
 function levFutSet(g,i,c,v,el){const row=E._lev.l[g][i];
   if(c==="v"){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row.v=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
@@ -4177,6 +4201,19 @@ function levDesenhaFicha(){
           ${rows.map((row,i)=>levRepLinha(c.id,i,row)).join("")}
           ${rows.length?"":`<div style="font-size:11px;color:var(--gray);margin:2px 0 5px">Nenhum — se não houver, deixe vazio mesmo.</div>`}
           <button type="button" class="btn bts btsm" onclick="levRepAdd('${c.id}')">+ adicionar</button>
+          <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Onde achar: ${esc(c.o)}</div></div>`;}
+      if(c.tipo==="cda"){const rows=levCdaRows();
+        const gcols="minmax(150px,1.4fr) minmax(100px,1fr) minmax(130px,1.1fr) minmax(120px,1.3fr) 30px";
+        return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${esc(c.r)}</div>
+          ${rows.length?`<div style="display:grid;grid-template-columns:${gcols};gap:6px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--gray);margin-bottom:2px"><span>Nº da CDA</span><span>Valor (R$)</span><span>Situação</span><span>Observação</span><span></span></div>`:""}
+          ${rows.map((row,i)=>`<div style="display:grid;grid-template-columns:${gcols};gap:6px;margin-bottom:4px">
+            <input class="fi" style="margin:0;font-family:'DM Mono';font-size:11px" placeholder="ex.: 12 3 45 678901-23" value="${esc(row.n||"")}" oninput="levCdaSet(${i},'n',this.value)">
+            <input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.v!=null?F(row.v):""}" oninput="levCdaSet(${i},'v',this.value,this)">
+            <select class="fsel" style="margin:0" onchange="levCdaSet(${i},'s',this.value)"><option value="">— situação —</option>${LEV_CDA_SITS.map(s=>`<option ${row.s===s?"selected":""}>${s}</option>`).join("")}</select>
+            <input class="fi" style="margin:0" placeholder="ex.: prescrição em 03/2027" value="${esc(row.o||"")}" oninput="levCdaSet(${i},'o',this.value)">
+            <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levCdaDel(${i})">×</button></div>`).join("")}
+          ${rows.length?"":`<div style="font-size:11px;color:var(--gray);margin:2px 0 5px">Nenhuma CDA lançada — opcional; se lançar, o parecer lista uma a uma e soma por situação (prescritas, protestadas…).</div>`}
+          <button type="button" class="btn bts btsm" onclick="levCdaAdd()">+ adicionar CDA</button>
           <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Onde achar: ${esc(c.o)}</div></div>`;}
       if(c.tipo==="fut"){if(!E._lev.l[c.id])E._lev.l[c.id]=LEV_FUT_SEED();
         const rows=E._lev.l[c.id];
@@ -4310,7 +4347,16 @@ function levParecerHTML(paraWord){
     ${h4("Simulação de regularização direta na RFB")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Entrada/pedágio exigido",F(v.pedagio_rf??null))}${li("Parcelamento simulado",v.rfb_sim_parcela!=null?(v.rfb_sim_n||"—")+"x de "+F(v.rfb_sim_parcela):"—")}</table>
     ${h3("3. PGFN")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",F(v.divida_estadual??null))}${(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN + Estadual"+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",levEstSemAcesso()?`<b style="color:#8A6D3B">não consultada — exige ${esc(levEstAcessoRot())}</b>`:F(v.divida_estadual??null))}${(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN"+(levEstSemAcesso()?"":" + Estadual")+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}</table>
+    ${levEstSemAcesso()?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Débitos estaduais não verificados:</b> a consulta na SEFAZ do estado exige ${esc(levEstAcessoRot())}, que não está disponível. A ausência dessa informação <b>não significa que a empresa não possui pendências estaduais</b>. Para concluir a análise, é necessário disponibilizar esse acesso.</p>`:""}
+    ${(()=>{const rows=levCdaUteis();if(!rows.length)return "";
+      const porSit={};rows.forEach(r=>{const s=r.s||"Sem situação";porSit[s]=porSit[s]||{n:0,v:0};porSit[s].n++;porSit[s].v=ORC.r2(porSit[s].v+(r.v||0));});
+      const corSit=s=>/prescrit/i.test(s)?"#1E8449":/protest/i.test(s)?"#C0392B":"#1A2E38";
+      return h4("CDAs — inscrições em dívida ativa")+`<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${["Nº da CDA","Valor","Situação","Observação"].map(c=>`<th style="text-align:left;font-size:10px;color:#607D8B;padding:3px 6px 3px 0">${c}</th>`).join("")}</tr>${
+        rows.map(r=>`<tr>${[`<span style="font-family:'DM Mono',Consolas,monospace">${esc(r.n||"—")}</span>`,F(r.v),`<b style="color:${corSit(r.s||"")}">${esc(r.s||"—")}</b>`,esc(r.o||"")].map(cell=>`<td style="padding:3px 6px 3px 0;border-bottom:1px dashed #CBE0EA">${cell}</td>`).join("")}</tr>`).join("")}</table>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px">${Object.keys(porSit).map(s=>li(`<b style="color:${corSit(s)}">${esc(s)}</b> — ${porSit[s].n} CDA(s)`,F(porSit[s].v))).join("")}</table>
+        ${porSit["Prescrita"]?`<p style="font-size:13px;background:#E9F7EF;border-left:4px solid #1E8449;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#1E8449">Prescrição:</b> ${porSit["Prescrita"].n} inscrição(ões) somando ${F(porSit["Prescrita"].v)} com tese de extinção por prescrição — valor que a estratégia busca retirar da cobrança.</p>`:""}
+        ${porSit["Protestada"]?`<p style="font-size:13px;background:#FDEBEA;border-left:4px solid #C0392B;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#C0392B">Protesto:</b> ${porSit["Protestada"].n} inscrição(ões) somando ${F(porSit["Protestada"].v)} levada(s) a protesto — restrição ativa no nome da empresa; a regularização inclui a baixa do protesto.</p>`:""}`;})()}
     ${h4("Negociações ativas (dívida suspensa)")}${tb(L.l.neg_pgfn||[])}
     ${(()=>{const im=[...(L.l.neg_pgfn||[]),...(L.l.parc_rfb||[])].filter(r=>r.sit==="Em impugnação/recurso");if(!im.length)return "";
       const pr=im.filter(r=>r.imp_val!=null||((r.imp_dt||"").trim()));
@@ -4320,6 +4366,7 @@ function levParecerHTML(paraWord){
     ${h4("CAPAG")}
     ${x.x_capag_omissa==="Sim"?`<p style="font-size:13px;background:#FBF3E4;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ CAPAG omissa:</b> a empresa está com declarações em atraso e o Regularize não exibe a capacidade de pagamento. A classe (A–D) e os descontos possíveis só poderão ser apurados depois da entrega das declarações pendentes — a regularização da omissão antecede essa análise.</p>`
     :`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Capacidade de pagamento (60 meses)",F(v.capag_capacidade??null))}${li("Dívida considerada",F(v.capag_divida??null))}${l.classe?li("Índice / classe",l.indice.toFixed(2)+" — classe "+l.classe):""}${li("Desconto disponível hoje",F(v.desconto_hoje??null))}${li("Desconto projetado c/ reclassificação",F(v.desconto_laudo??null))}</table>`}
+    ${x.x_cda_sem_desc==="Sim"?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Sem desconto neste momento:</b> pela data de inscrição da CDA, a legislação vigente ainda não contempla essa inscrição nas modalidades com desconto. É necessário aguardar a atualização da legislação (novo edital de transação) para que o desconto passe a se aplicar; até lá, a estratégia foca em regularidade, suspensão da cobrança e preparação para a adesão assim que ela for aberta.</p>`:""}
     ${h4("Execuções fiscais")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Federais / Estaduais / Municipais",(v.exec_fed??"—")+" · "+(v.exec_est??"—")+" · "+(v.exec_mun??"—"))}</table>
     ${!levTemExec()&&v.exec_fed!=null&&v.exec_est!=null&&v.exec_mun!=null?`<p style="font-size:13px">Sem execuções fiscais em andamento.</p>`:`
@@ -4389,6 +4436,8 @@ function levDadosHTML(d,paraWord){
           if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
         else if(it.tipo==="fut"){const rows=(l.fut_sim||[]).filter(r2=>r2.v!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
+        else if(it.tipo==="cda"){const rows=(l.cdas||[]).filter(r2=>String(r2.n||"").trim()||r2.v!=null);
+          if(rows.length)val=rows.map(r2=>`${esc(r2.n||"—")} · ${F(r2.v)} · ${esc(r2.s||"—")}${(r2.o||"").trim()?" · "+esc(r2.o):""}`).join("<br>");}
         if(val!=null&&val!=="")rs+=linha(esc(it.r||it.id),val);});
       if(rs)h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">${esc(sec.t)}</div><table style="width:100%;border-collapse:collapse">${rs}</table>`;});
     // precificação marcada (produtos + condições + PRF) também é dado preenchido
@@ -5114,7 +5163,7 @@ function grupoBusca(){
   if(q.length<2){box.innerHTML="";return;}
   const atual=(E._cliCard||{}).id_cliente;
   const f=filtraLocalClientes(E._gCs||[],q).filter(x=>x.id_cliente!==atual).slice(0,20);
-  box.innerHTML=f.map(x=>`<div class="linha-item" style="cursor:pointer" onclick='grupoVincularGo(${JSON.stringify(x.id_cliente)})'><span><b>${esc(x.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(x.cnpj_cpf||"")}${x.grupo_dono?" · já tem grupo":""}</span></span></div>`).join("")
+  box.innerHTML=f.map(x=>`<div class="linha-item" style="cursor:pointer" onclick='grupoVincularGo(${JSON.stringify(x.id_cliente)})'><span><b>${esc(x.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(x.cnpj_cpf,"")}${x.grupo_dono?" · já tem grupo":""}</span></span></div>`).join("")
     ||'<div style="font-size:11px;color:var(--gray)">Nenhum cliente com esse nome.</div>';
 }
 async function grupoVincularGo(idOutra){
@@ -6997,7 +7046,7 @@ async function buscaLembCli(){
   if(q.length<3){box.innerHTML="";return;}
   if(!E._clsTodos||!E._clsTodos.length){try{E._clsTodos=await DB.clientes("");}catch(e){E._clsTodos=[];}}
   const cs=(E._clsTodos||[]).filter(c=>semAc(c.nome).includes(semAc(q))).slice(0,6);
-  box.innerHTML=cs.map(c=>`<div class="linha-item" style="cursor:pointer;font-size:12px" onclick='vincLembCli(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome)})'>&#128279; ${esc(c.nome)} <span style="color:var(--gray);font-size:10px">${esc(c.cnpj_cpf||"")}</span></div>`).join("");}
+  box.innerHTML=cs.map(c=>`<div class="linha-item" style="cursor:pointer;font-size:12px" onclick='vincLembCli(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome)})'>&#128279; ${esc(c.nome)} <span style="color:var(--gray);font-size:10px">${docSpan(c.cnpj_cpf,"")}</span></div>`).join("");}
 function vincLembCli(id,nome){E._lbCli={id,nome};ge("lb-cli").value=nome;
   ge("lb-cli-res").innerHTML="";const ok=ge("lb-cli-ok");
   if(ok){ok.style.display="block";ok.innerHTML=`&#128279; Vinculado a <b>${esc(nome)}</b> <a style="cursor:pointer;color:var(--dani);text-decoration:underline" onclick="desvincLembCli()">desvincular</a>`;}}
@@ -7666,7 +7715,7 @@ async function buscaDobroCli(){
   if(q.length<3){box.innerHTML="";return;}
   if(!E._clsTodos||!E._clsTodos.length){try{E._clsTodos=await DB.clientes("");}catch(e){E._clsTodos=[];}}
   box.innerHTML=(E._clsTodos||[]).filter(c=>semAc(c.nome).includes(semAc(q))).slice(0,6)
-    .map(c=>`<div class="linha-item" style="cursor:pointer;font-size:12px" onclick='vincDobroCli(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome)})'>&#128279; ${esc(c.nome)} <span style="color:var(--gray);font-size:10px">${esc(c.cnpj_cpf||"")}</span></div>`).join("");
+    .map(c=>`<div class="linha-item" style="cursor:pointer;font-size:12px" onclick='vincDobroCli(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome)})'>&#128279; ${esc(c.nome)} <span style="color:var(--gray);font-size:10px">${docSpan(c.cnpj_cpf,"")}</span></div>`).join("");
 }
 function vincDobroCli(id,nome){E._fdCli={id,nome};ge("fd-cli").value=nome;
   ge("fd-cli-res").innerHTML="";const ok=ge("fd-cli-ok");if(ok)ok.style.display="block";}
@@ -8814,7 +8863,7 @@ async function verCaso(id,linha){const c=E._casos.find(x=>x.id_encerrado===id&&x
   const docsOutros=docs.filter(d=>!docsTar.includes(d));
   const dados=`<div class="bloco"><div class="bloco-t">Dados do caso</div><div class="dados">
       <div><b>Operação:</b> ${esc(c.operacao||"—")}</div><div><b>Assessor:</b> ${esc(c.assessor||"—")}</div>
-      <div><b>Head:</b> ${esc(c.head||"—")}</div><div><b>CNPJ/CPF:</b> ${esc(c.cnpj_cpf||"—")}</div>
+      <div><b>Head:</b> ${esc(c.head||"—")}</div><div><b>CNPJ/CPF:</b> ${docSpan(c.cnpj_cpf,"—")}</div>
       <div><b>Início:</b> ${brData(c.data_inicio_dt)||esc(c.data_inicio||"—")}</div>
       <div><b>Arquivado em:</b> ${brData(c.data_encerramento_dt)||esc(c.data_encerramento||"—")}</div>
       ${c.resultado_judicial?`<div><b>Resultado:</b> ${esc(c.resultado_judicial)}</div>`:""}
@@ -9328,7 +9377,7 @@ function desenhaClientes(){
     f.slice(0,fim).map(c=>`<details class="det" id="cd-${esc(c.id_cliente)}"><summary onclick="prepCliente('${esc(c.id_cliente)}')">
       <div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">${esc(c.nome)} ${tag(c)}
         ${ecacTagCli(c)}${E._temTarefa[c.id_cliente]?'<span class="tag tek">com tarefa</span>':'<span class="tag ti">sem tarefa ativa</span>'}${String(c.assessor_responsavel||"").trim()===""?'<span class="tag" style="background:var(--red);color:white">&#9888; sem responsável</span>':""}${(E._minhaQtd||{})[c.id_cliente]?`<span class="tag" style="background:var(--ice);color:var(--dani)">&#128100; ${E._minhaQtd[c.id_cliente]} sua(s)</span>`:""}${(E._impedCli||{})[c.id_cliente]?`<span class="tag" style="background:#7B0000;color:white" title="Cliente IMPEDIDO — pela data de queda informada na tarefa de MS Impedimento ou no cadastro">&#9940; impedido${E._impedCli[c.id_cliente].q!=="?"?" até "+brData(E._impedCli[c.id_cliente].q):" · sem data de queda"}</span>`:""}${c.grupo_dono?`<span class="tag" style="background:#FDEFE7;color:#B2502B" title="empresas do mesmo dono — grupo de ${esc(((E._cli||{})[c.grupo_dono]||{}).nome||c.grupo_dono)}">&#128101; mesmo dono</span>`:""}${prazoSNbadge(c)}${prospecBadgeCli(c)}${classeBadgeCli(c)}</div>
-      <div style="font-size:11px;color:var(--gray)">${esc(c.cnpj_cpf||"")} · ${esc(c.head||"—")}${c.vertical?" · "+esc(c.vertical):""}${c.regime?" · "+esc(c.regime):""}${(String(c.municipio||"").trim()||String(c.uf||"").trim())?" · &#128205; "+esc([String(c.municipio||"").trim(),String(c.uf||"").trim().toUpperCase()].filter(Boolean).join("/")):""}</div></div>
+      <div style="font-size:11px;color:var(--gray)">${docSpan(c.cnpj_cpf,"")} · ${esc(c.head||"—")}${c.vertical?" · "+esc(c.vertical):""}${c.regime?" · "+esc(c.regime):""}${(String(c.municipio||"").trim()||String(c.uf||"").trim())?" · &#128205; "+esc([String(c.municipio||"").trim(),String(c.uf||"").trim().toUpperCase()].filter(Boolean).join("/")):""}</div></div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
         ${c.head?`<span class="tag tda">${esc(c.head)}</span>`:""}
         ${(E._assPorCli&&E._assPorCli[c.id_cliente])?`<span class="tag" style="background:var(--gray-lt);color:var(--navy)" title="assessor(es) com as tarefas ativas deste cliente">&#128100; ${esc([...E._assPorCli[c.id_cliente]].sort().join(" · "))}</span>`:""}</div></summary>
@@ -10125,7 +10174,7 @@ function buscaMescla(id){
   if(q.length<2){box.innerHTML="";return;}
   const f=Object.values(E._cli||{}).filter(c=>c.id_cliente!==id&&
     (semAc(c.nome).includes(semAc(q))||String(c.cnpj_cpf||"").includes(q))).slice(0,8);
-  box.innerHTML=f.map(c=>`<div class="linha-item"><span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.id_cliente)} · ${esc(c.cnpj_cpf||"sem doc")}</span></span>
+  box.innerHTML=f.map(c=>`<div class="linha-item"><span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.id_cliente)} · ${docSpan(c.cnpj_cpf,"sem doc")}</span></span>
     <button class="btn bts btsm" style="color:#6B4FBF;border-color:#6B4FBF" onclick='mesclarCliente(${JSON.stringify(id)},${JSON.stringify(c.id_cliente)})'>&#128279; Mesclar neste</button></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhum cliente encontrado.</div>`;}
 async function mesclarCliente(fica,some){
@@ -11440,7 +11489,7 @@ function buscaResCli(){
   if(!E._clsTodos||!E._clsTodos.length){box.innerHTML='<div style="font-size:11px;color:var(--gray)">carregando…</div>';
     DB.clientes("").then(cs=>{E._clsTodos=cs||[];E._cli={};E._clsTodos.forEach(c=>E._cli[c.id_cliente]=c);buscaResCli();}).catch(()=>{});return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,20);
-  box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='escolherResCli(${JSON.stringify(c.id_cliente)})'><span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+  box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='escolherResCli(${JSON.stringify(c.id_cliente)})'><span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||'<div style="font-size:11px;color:var(--gray)">Nenhum cliente.</div>';
 }
 function escolherResCli(id){
@@ -11693,7 +11742,7 @@ function buscaNotaRapida(){
   if(q.length<2){box.innerHTML="";return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,25);
   box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='escolherNotaRapida(${JSON.stringify(c.id_cliente)})'>
-    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhum cliente com esse nome.</div>`;
 }
 function escolherNotaRapida(id){E._nrCli=id;const c=E._cli[id];
@@ -11751,7 +11800,7 @@ function fbBuscaCli(){
   if(q.length<2){box.innerHTML="";return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,25);
   box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='fbEscolherCli(${JSON.stringify(c.id_cliente)})'>
-    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhum cliente com esse nome.</div>`;
 }
 async function fbEscolherCli(id){
@@ -12372,7 +12421,7 @@ function buscaNT(){
   if(q.length<2){box.innerHTML="";return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,25);
   box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='formNT(${JSON.stringify(c.id_cliente)})'>
-    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhum cliente. Use "Novo cliente + tarefa".</div>`;
 }
 function toggleNTInterna(on){
@@ -12942,7 +12991,7 @@ function buscaPrCli(){
   if(q.length<2){box.innerHTML="";return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,20);
   box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='selPrCli(${JSON.stringify(c.id_cliente)})'>
-    <span><b>${esc(c.nome)}</b> ${c.situacao==="PROSPECCAO"?'<span class="tag td2">PROSP</span>':""} <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+    <span><b>${esc(c.nome)}</b> ${c.situacao==="PROSPECCAO"?'<span class="tag td2">PROSP</span>':""} <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhum. Marque "cliente novo" se for prospecção.</div>`;
 }
 function selPrCli(id){E._prCli=E._cli[id];ge("pr-res").innerHTML="";ge("pr-q").value=E._prCli.nome;
@@ -12955,7 +13004,7 @@ function buscaPrExtra(){
   if(q.length<2){box.innerHTML="";return;}
   const f=filtraLocalClientes(E._clsTodos||[],q).slice(0,15);
   box.innerHTML=f.map(c=>`<div class="linha-item" style="cursor:pointer" onclick='selPrExtra(${JSON.stringify(c.id_cliente)})'>
-    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${esc(c.cnpj_cpf||"")}</span></span></div>`).join("")
+    <span><b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">${docSpan(c.cnpj_cpf,"")}</span></span></div>`).join("")
     ||`<div style="font-size:12px;color:var(--gray)">Nenhuma empresa cadastrada com esse nome.</div>`;
 }
 function selPrExtra(id){const c=(E._cli||{})[id];if(!c)return;
@@ -13320,11 +13369,13 @@ document.addEventListener("click",ev=>{
     const hit=docSobCursor(txt,0);
     if(!hit||hit.ini!==0||hit.fim!==txt.length)return;   // o texto precisa ser SÓ o documento
     const rot=hit.dig.length===14?"CNPJ":"CPF";
+    // o clique é SÓ para copiar: não abre o cartão/linha que está por baixo
+    ev.stopPropagation();ev.preventDefault();
     if(txt!==hit.dig){el.dataset.docOrig=txt;el.textContent=hit.dig;el.title="clique para copiar — era "+txt;}
     copiarDigitos(hit.dig).then(ok=>toast(ok?`✓ ${rot} copiado só com números: ${hit.dig}`
       :`${rot} só com números: ${hit.dig} — selecione e use Ctrl+C.`,ok?"ok":""));
   }catch(e){}
-});
+},true);
 
 iniciar();
 </script>
