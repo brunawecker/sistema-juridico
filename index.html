@@ -3834,16 +3834,23 @@ function laudoC(e){
     msg:estoura?"O laudo passa de 15% do desconto adicional. Avalie ir só no êxito ou peça aprovação.":"",
     valor:v,minimo,met1,met2,pag:pag(v),
     mem:[["Índice",indice.toFixed(2)+" (classe "+classe+")"],["Queda necessária",Math.round(queda*100)+"%"],["Chance",chance],["Desconto adicional",fmt(adicional)],["Valor de tabela",fmt(tabela)],["Mínimo negociável",fmt(minimo)],["1ª metade (estudo e laudo, na contratação)",fmt(met1)],["2ª metade (no deferimento da reclassificação)",fmt(met2)]]});}
-function garantiasC(e){const pg=+e.pgfn_total||0,parc=+e.parcela_pgfn||0,n=+e.n_parcelas_pgfn||0;
+function garantiasC(e){const pg=+e.pgfn_total||0;
+  // sugestão da equipe (07/12/2026): a referência de preço da garantia é a
+  // NEGOCIAÇÃO DISPONÍVEL com a classificação ATUAL; sem ela, cai no
+  // parcelamento convencional da PGFN e, por último, na simulação do
+  // impedimento (comportamento antigo)
+  let parc=+e.atual_parcela||0,n=+e.atual_n||0,fonte="negociação disponível (classe atual)";
+  if(!(parc>0&&n>0)){parc=+e.pgfn_conv_parcela||0;n=+e.pgfn_conv_n||0;fonte="parcelamento convencional na PGFN";}
+  if(!(parc>0&&n>0)){parc=+e.parcela_pgfn||0;n=+e.n_parcelas_pgfn||0;fonte="simulação durante o impedimento";}
   const taxa=+e.taxa_garantia||.04,meses=+e.meses_garantia||12;
-  if(pg<=0||parc<=0||n<=0)return{nome:"Garantias",alerta:"vermelho",msg:"Informe dívida na PGFN, parcela e número de parcelas do convencional.",valor:null,mem:[]};
+  if(pg<=0||parc<=0||n<=0)return{nome:"Garantias",alerta:"vermelho",msg:"Informe a dívida na PGFN e a parcela/nº da negociação disponível com a classe atual.",valor:null,mem:[]};
   const razao=parc/(pg/n);
   if(razao<.15||razao>1.5)return{nome:"Garantias",alerta:"vermelho",msg:"A parcela informada não bate com a dívida. Confira no Regularize.",valor:null,mem:[]};
   const mensal=r2(pg*taxa/12);const entrada=r2(mensal*P.GAR_ENTRADA_MULT);const alta=mensal>=parc;
   return{nome:"Garantias",alerta:alta?"amarelo":"verde",
-    msg:alta?"A mensal não fica abaixo da parcela do convencional. Reduza o percentual ou peça aprovação.":"",
+    msg:alta?"A mensal da garantia não fica abaixo da parcela da "+fonte+". Reduza o percentual ou peça aprovação.":"",
     valor:entrada,mensal,meses,pag:pag(entrada),
-    mem:[["Dívida PGFN",fmt(pg)],["Taxa",(taxa*100).toLocaleString("pt-BR")+"% ao ano"],["Mensal",fmt(mensal)+" por "+meses+" meses"],["Entrada (2× a mensal)",fmt(entrada)]]};}
+    mem:[["Referência",fonte+" — "+n+"x de "+fmt(parc)],["Dívida PGFN",fmt(pg)],["Taxa",(taxa*100).toLocaleString("pt-BR")+"% ao ano"],["Mensal",fmt(mensal)+" por "+meses+" meses"],["Entrada (2× a mensal)",fmt(entrada)]]};}
 function liquidezC(e){const sem=+e.entrada_sem||0,com=+e.entrada_com||0;
   if(com>=sem)return{nome:"Êxito de liquidez",alerta:"vermelho",msg:"A entrada com a estratégia precisa ficar menor que a entrada de hoje.",valor:null,mem:[]};
   const v=r2((sem-com)*P.LIQ_PCT);
@@ -4022,6 +4029,10 @@ function levFichaDef(v){
      {tipo:"autoCapag"},
      {id:"x_cda_sem_desc",tipo:"chk",r:"Sem desconto neste momento por causa da data de inscrição da CDA — a legislação vigente ainda não alcança essa inscrição; aguardar a atualização (novo edital)",o:"Regularize, simulação da transação",so:levCapagVis},
      {id:"desconto_hoje",tipo:"num",r:"Desconto disponível hoje (0 se não houver)",o:"Simulação com a CAPAG atual",so:levCapagVis},
+     // sugestão da equipe (07/12/2026): registrar a NEGOCIAÇÃO DISPONÍVEL com a
+     // classificação ATUAL — e a garantia se precifica por ela
+     {id:"atual_parcela",tipo:"num",r:"Negociação disponível HOJE (classe atual) — parcela mensal",o:"Simulação no Regularize com a CAPAG atual",so:levCapagVis,opc:true},
+     {id:"atual_n",tipo:"int",r:"Negociação disponível HOJE — nº de parcelas",o:"Mesma simulação",so:levCapagVis,opc:true},
      {id:"desconto_laudo",tipo:"num",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",so:levCapagVis},
      {id:"exec_fed",tipo:"int",r:"Nº de execuções fiscais federais",o:"PJe / sistemas dos tribunais"},
      {id:"exec_est",tipo:"int",r:"Nº de execuções estaduais",o:"e-SAJ / Projudi"},
@@ -4504,7 +4515,7 @@ function levParecerHTML(paraWord){
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Situação",x.x_imped||"—")}${li("Tese da notificação na 3ª parcela",x.x_tese3||"—")}${(x.x_imped==="Aplicado"||(x.imped_queda||"").trim())?li("Data de queda do impedimento",x.imped_queda?brData(x.imped_queda):"—"):""}${(x.x_imped==="Aplicado"||v.parcela_pgfn!=null)?li("Simulação disponível durante o impedimento",v.parcela_pgfn!=null?`entrada ${F(v.entrada_sem??0)} + ${v.n_parcelas_pgfn||"—"}x de ${F(v.parcela_pgfn)}`:"—"):""}</table>
     ${h4("CAPAG")}
     ${x.x_capag_omissa==="Sim"?`<p style="font-size:13px;background:#FBF3E4;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ CAPAG omissa:</b> a empresa está com declarações em atraso e o Regularize não exibe a capacidade de pagamento. A classe (A–D) e os descontos possíveis só poderão ser apurados depois da entrega das declarações pendentes — a regularização da omissão antecede essa análise.</p>`
-    :`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Capacidade de pagamento (60 meses)",F(v.capag_capacidade??null))}${li("Dívida considerada",F(v.capag_divida??null))}${l.classe?li("Índice / classe",l.indice.toFixed(2)+" — classe "+l.classe):""}${li("Desconto disponível hoje",F(v.desconto_hoje??null))}${li("Desconto projetado c/ reclassificação",F(v.desconto_laudo??null))}</table>`}
+    :`<table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Capacidade de pagamento (60 meses)",F(v.capag_capacidade??null))}${li("Dívida considerada",F(v.capag_divida??null))}${l.classe?li("Índice / classe",l.indice.toFixed(2)+" — classe "+l.classe):""}${li("Desconto disponível hoje",F(v.desconto_hoje??null))}${v.atual_parcela!=null?li("Negociação disponível hoje (classe atual)",(v.atual_n||"—")+"x de "+F(v.atual_parcela)):""}${li("Desconto projetado c/ reclassificação",F(v.desconto_laudo??null))}</table>`}
     ${x.x_cda_sem_desc==="Sim"?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Sem desconto neste momento:</b> pela data de inscrição da CDA, a legislação vigente ainda não contempla essa inscrição nas modalidades com desconto. É necessário aguardar a atualização da legislação (novo edital de transação) para que o desconto passe a se aplicar; até lá, a estratégia foca em regularidade, suspensão da cobrança e preparação para a adesão assim que ela for aberta.</p>`:""}
     ${h4("Execuções fiscais")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Federais / Estaduais / Municipais",(v.exec_fed??"—")+" · "+(v.exec_est??"—")+" · "+(v.exec_mun??"—"))}</table>
@@ -4848,7 +4859,9 @@ const LEV_PRE_CAMPOS=[
   {id:"entrada_sem",r:"Entrada exigida hoje na PGFN (0 se não houver)",o:"Simulação do convencional",p:["msimp","liq"]},
   {id:"entrada_com",r:"Entrada com a estratégia Villela",o:"Levantamento",p:["liq"]},
   {id:"taxa_garantia",r:"Percentual da garantia",o:"Regra interna",p:["gar"],tipo:"sel",ops:[["0.04","4% ao ano"],["0.03","3% ao ano"]]},
-  {id:"parcela_pgfn",r:"Parcela do convencional na PGFN",o:"Simulação do convencional",p:["gar"]},
+  {id:"atual_parcela",r:"Negociação disponível HOJE (classe atual) — parcela",o:"Simulação com a CAPAG atual",p:["gar"]},
+  {id:"atual_n",r:"Nº de parcelas dessa negociação",o:"Mesma simulação",p:["gar"],tipo:"int"},
+  {id:"parcela_pgfn",r:"Parcela do convencional na PGFN (se não houver negociação disponível)",o:"Simulação do convencional",p:["gar"]},
   {id:"n_parcelas_pgfn",r:"Número de parcelas dessa simulação",o:"Mesma tela",p:["gar"],tipo:"int"},
   {id:"meses_garantia",r:"Prazo do contrato",o:"Definir com o cliente",p:["gar"],tipo:"sel",ops:[["6","6 meses"],["12","12 meses"]]},
   {id:"capag_capacidade",r:"Capacidade de pagamento em 60 meses",o:"Regularize, tela da CAPAG",p:["laudo"]},
