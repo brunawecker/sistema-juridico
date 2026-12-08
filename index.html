@@ -4406,6 +4406,7 @@ function levDesenhaParecer(){
     ${vc?`<div class="painel" style="border-left:4px solid var(--roxo);margin-bottom:10px">
       <div class="bloco-t" style="color:var(--roxo)">&#10024; Versão comercial — para apresentar ao cliente</div>
       <div style="font-size:11.5px;color:var(--gray);margin-bottom:7px">Gerada por ${esc(vc.autor||"?")} em ${new Date(vc.em).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})} — <b>revise antes de apresentar</b>; os avisos abaixo são internos (não vão no documento).</div>
+      <div style="font-size:11.5px;background:var(--ice);color:var(--dani);border-radius:8px;padding:6px 10px;margin-bottom:7px">&#128190; <b>Onde fica salva:</b> dentro do sistema, junto da tarefa — não é um arquivo solto no servidor. Para pegar depois: botão <b>&#10024; Parecer Word</b> no card da tarefa (e na ficha do cliente), que baixa sempre a última versão gerada.</div>
       <div class="linha-acao" style="flex-wrap:wrap;margin-bottom:6px">
         <button class="btn btx btsm" onclick="levBaixarVC()">&#11015; Baixar versão comercial (Word)</button></div>
       ${nAv?`<details style="margin-bottom:6px"><summary style="font-size:12px;color:var(--amber);cursor:pointer;font-weight:700">⚠ Avisos da IA para a equipe (${nAv}) — conferir antes da reunião</summary>
@@ -4683,11 +4684,13 @@ const DOCX={
     const bl=(s["border-left"]||"");const mb=bl.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);if(mb){const cb=DOCX.cor(mb[0]);if(cb)pr.push(`<w:pBdr><w:left w:val="single" w:sz="24" w:space="6" w:color="${cb}"/></w:pBdr>`);}
     const fundo=DOCX.cor(s["background-color"]||(s.background||"").split(" ")[0]);if(fundo&&fundo!=="FFFFFF")pr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`);
     const esp=/^h[1-6]$/.test(tag)?'<w:spacing w:before="200" w:after="80"/>':emTabela?'<w:spacing w:before="20" w:after="20"/>':'<w:spacing w:before="0" w:after="120"/>';pr.push(esp);
-    pr.push(`<w:jc w:val="${al==="center"?"center":al==="right"?"right":al==="left"||emTabela?"left":"both"}"/>`);
+    // corpo SEMPRE justificado (pedido da Bruna, 08/12/2026) — só centro/direita
+    // e células de tabela mantêm alinhamento próprio
+    pr.push(`<w:jc w:val="${al==="center"?"center":al==="right"?"right":emTabela?"left":"both"}"/>`);
     return `<w:p><w:pPr>${pr.join("")}</w:pPr>${corpo}</w:p>`;},
   blocos(el,ctx,out,emTabela){
     [...el.childNodes].forEach(ch=>{
-      if(ch.nodeType===3){if(ch.textContent.trim())out.push(`<w:p>${emTabela?'<w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>':""}${DOCX.run(ch.textContent.replace(/\s+/g," "),ctx)}</w:p>`);return;}
+      if(ch.nodeType===3){if(ch.textContent.trim())out.push(`<w:p><w:pPr>${emTabela?'<w:spacing w:before="20" w:after="20"/><w:jc w:val="left"/>':'<w:spacing w:before="0" w:after="120"/><w:jc w:val="both"/>'}</w:pPr>${DOCX.run(ch.textContent.replace(/\s+/g," "),ctx)}</w:p>`);return;}
       if(ch.nodeType!==1)return;const tag=ch.tagName.toLowerCase();
       if(["script","style","img","svg"].includes(tag))return;
       if(tag==="table"){out.push(DOCX.tabela(ch,ctx));return;}
@@ -4726,7 +4729,7 @@ const DOCX={
   pacote(bodyXml,titulo){
     const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
     const document_=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${bodyXml}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
-    const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
+    const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="pt-BR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/><w:jc w:val="both"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
     const ct=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
     const rels=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`;
     const drels=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
@@ -4759,7 +4762,7 @@ async function levHtmlParaPdf(html,nomeArquivo){
   await carregarHtml2pdf();
   // modo "string": a biblioteca cria o próprio palco — elemento escondido
   // fora da tela sai em branco (testado em 03/12/2026)
-  const pagina=`<div style="width:794px;background:#fff;color:#1A2E38;font-family:Calibri,Arial,sans-serif;font-size:12pt;padding:4px">${html}</div>`;
+  const pagina=`<div style="width:794px;background:#fff;color:#1A2E38;font-family:Calibri,Arial,sans-serif;font-size:12pt;padding:4px;text-align:justify">${html}</div>`;
   return await window.html2pdf().set({margin:[10,10,12,10],filename:nomeArquivo,
       image:{type:"jpeg",quality:0.9},html2canvas:{scale:1.5,useCORS:true,backgroundColor:"#ffffff"},
       jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(pagina,"string").outputPdf("blob");}
@@ -12995,15 +12998,31 @@ async function enviarDocsCriacao(inputId,idCli,idTar){
 // 🚫 anti-duplicata compartilhada (caso Rio Verde, 23/10/2026): o cliente já
 // tem tarefa ATIVA da mesma operação? Pergunta antes de criar outra — em
 // QUALQUER caminho de criação (fixas de robô ficam fora da conta)
-async function confirmaDupTarefa(idCli,op){
+async function confirmaDupTarefa(idCli,op,proc){
   if(!idCli||!op)return true;
-  let ja=[];E._cacheT=null;   // dados frescos: pega até tarefa criada há segundos
+  let doCli=[];E._cacheT=null;   // dados frescos: pega até tarefa criada há segundos
   // comparação SEM maiúsculas/acentos (caso Regina, 08/12/2026: "MS MIGRAÇÃO"
   // × "MS Migração" passava sem aviso)
   const normOp=x=>semAc(String(x||"")).trim().toUpperCase();
-  try{ja=(await DB.tarefas()).filter(t=>t.id_tarefa&&t.id_cliente===idCli
-    &&normOp(t.operacao)===normOp(op)
+  try{doCli=(await DB.tarefas()).filter(t=>t.id_tarefa&&t.id_cliente===idCli
     &&String(t.status_tarefa||"")!=="TAREFA FIXA");}catch(e){}
+  // 🚫 mesmo Nº de processo em QUALQUER tarefa ativa do cliente (Bruna, 08/12/2026
+  // — caso Engeprado: "5005431-30.2014.4.04.7003" × "50054313020144047003"
+  // passava): compara SÓ os dígitos, ignorando pontos e traços
+  const digsProc=s=>String(s||"").split(/[,;\s]+/).map(x=>x.replace(/\D/g,"")).filter(x=>x.length>=10);
+  const meus=digsProc(proc);
+  if(meus.length&&doCli.length){
+    let bate=[];
+    try{
+      const nums={};doCli.forEach(t=>{nums[t.id_tarefa]=digsProc(t.numero_processual);});
+      const pr=okS(await supa.from("tarefa_processos").select("id_tarefa,numero").in("id_tarefa",doCli.map(t=>t.id_tarefa)))||[];
+      pr.forEach(p=>{(nums[p.id_tarefa]=nums[p.id_tarefa]||[]).push(...digsProc(p.numero));});
+      bate=doCli.filter(t=>(nums[t.id_tarefa]||[]).some(n=>meus.includes(n)));
+    }catch(e){}
+    if(bate.length){
+      const l=bate.map(t=>`• ${t.id_tarefa} — ${t.operacao} (${t.check_||"?"}, ${t.assessor||"sem assessor"})`).join("\n");
+      return confirm(`⚠️ Este Nº de processo JÁ está em tarefa ATIVA do cliente:\n\n${l}\n\nMesmo processo (mesmo escrito com ou sem pontuação) = duplicidade quase certa — melhor abrir/usar a tarefa que já existe (a head pode mesclar). Criar assim mesmo uma nova?`);}}
+  const ja=doCli.filter(t=>normOp(t.operacao)===normOp(op));
   if(!ja.length)return true;
   const l=ja.map(t=>`• ${t.id_tarefa} — ${t.operacao} (${t.check_||"?"}, ${t.assessor||"sem assessor"})`).join("\n");
   return confirm(`⚠️ Este cliente já tem ${ja.length} tarefa(s) ATIVA(S) de "${op}":\n\n${l}\n\nQuase sempre isso é duplicidade — melhor abrir/usar a que já existe (a head pode mesclar). Criar assim mesmo uma nova?`);
@@ -13024,7 +13043,7 @@ async function criarTarefaNova(){
   const extrasOk=extras.filter(x=>x.op);
   // 🚫 anti-duplicata de TAREFA (Bruna, 21/09/2026; caso Rio Verde 23/10:
   // agora vale também no Novo cliente→existente e no grupo mesmo dono)
-  if(!c.interna&&c.id_cliente&&!(await confirmaDupTarefa(c.id_cliente,op)))return;
+  if(!c.interna&&c.id_cliente&&!(await confirmaDupTarefa(c.id_cliente,op,ge("nt-proc").value)))return;
   // Prazo C3 = prazo processual: processo e prazo fatal são obrigatórios
   if(op==="Prazo C3"){
     if(!(ge("nt-proc").value||"").trim()){toast("Prazo C3 exige o Nº do processo — preencha o campo do processo.","erro");return;}
