@@ -12998,8 +12998,11 @@ async function enviarDocsCriacao(inputId,idCli,idTar){
 async function confirmaDupTarefa(idCli,op){
   if(!idCli||!op)return true;
   let ja=[];E._cacheT=null;   // dados frescos: pega até tarefa criada há segundos
+  // comparação SEM maiúsculas/acentos (caso Regina, 08/12/2026: "MS MIGRAÇÃO"
+  // × "MS Migração" passava sem aviso)
+  const normOp=x=>semAc(String(x||"")).trim().toUpperCase();
   try{ja=(await DB.tarefas()).filter(t=>t.id_tarefa&&t.id_cliente===idCli
-    &&String(t.operacao||"").trim()===String(op).trim()
+    &&normOp(t.operacao)===normOp(op)
     &&String(t.status_tarefa||"")!=="TAREFA FIXA");}catch(e){}
   if(!ja.length)return true;
   const l=ja.map(t=>`• ${t.id_tarefa} — ${t.operacao} (${t.check_||"?"}, ${t.assessor||"sem assessor"})`).join("\n");
