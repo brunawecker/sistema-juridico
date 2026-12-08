@@ -7172,8 +7172,20 @@ async function telaDiario(dia){
             ${s.head?(s.head===eu?`<span class="tag tek">&#9878; adv: você</span>`:`<span class="tag tda">&#9878; adv: ${esc(s.head)}</span>`):""}
             ${urgReun(s)?`<span class="tag ti">&#128197; reunião ${brR(s)} — enviar JÁ</span>`:s.data_reuniao?`<span class="tag td2">reunião ${brR(s)}</span>`:""}</span>
             <span style="font-size:11px;color:var(--gray)">assessor ${esc(s.assessor||"—")}</span></div>`).join(""):"")+
-        emProd.slice(0,6).map(s=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(s.franqueado)}</b> pede <b>parecer</b> · ${esc(s.empresa)}</span>
-          <span style="font-size:11px;color:var(--gray)">${new Date(s.criado).toLocaleDateString("pt-BR")} · em produção${s.assessor?" com "+esc(s.assessor):""}</span></div>`).join("")+
+        (()=>{// ⏱ régua de ENTREGA (Bruna, 08/12/2026): sem reunião = 48h da
+          // criação; com reunião = a própria data. Vencido grita em vermelho.
+          const agora=Date.now();
+          const prazoDe=s=>s.data_reuniao?new Date(s.data_reuniao+"T18:00:00").getTime():new Date(s.criado).getTime()+48*3600e3;
+          const ordenadas=emProd.slice().sort((a,b)=>prazoDe(a)-prazoDe(b));
+          const chip=s=>{const p=prazoDe(s),h2=(p-agora)/3600e3;
+            if(s.data_reuniao&&urgReun(s))return `<span class="tag ti">&#128197; ${s.head===eu?"SUA devolução":"devolução"} ${brR(s)}${s.hora_reuniao?" às "+esc(s.hora_reuniao):""}</span>`;
+            if(s.data_reuniao)return `<span class="tag td2">reunião ${brR(s)}</span>`;
+            if(h2<0)return `<span class="tag ti">&#9200; prazo de 48h ESTOUROU há ${Math.ceil(-h2/24)}d</span>`;
+            return `<span class="tag ${h2<=12?"ti":"td2"}">&#9200; entrega em ${Math.floor(h2)}h</span>`;};
+          return ordenadas.slice(0,8).map(s=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(s.franqueado)}</b> pede <b>parecer</b> · ${esc(s.empresa)} ${chip(s)}${s.status==="NOVA"?' <span class="tag ts">distribuir JÁ — o prazo corre desde '+new Date(s.criado).toLocaleDateString("pt-BR")+'</span>':""}</span>
+            <span style="font-size:11px;color:var(--gray)">em produção${s.assessor?" com "+esc(s.assessor):" — sem assessor"}</span></div>`).join("")
+          +(ordenadas.length>8?`<div style="font-size:11px;color:var(--gray)">… e mais ${ordenadas.length-8}</div>`:"")
+          +`<div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ao distribuir, o prazo (48h ou a reunião) entra sozinho como <b>prazo fatal</b> na tarefa — fura para o topo do dia do assessor.</div>`;})()+
         `<button class="btn bts btsm" style="margin-top:4px" onclick="telaFranqueados()">abrir Franqueados para responder</button></div>`;}
     // 📝 resumos das reuniões de HOJE — visão das heads (Bruna, 22/09/2026):
     // quem preencheu ✓ × quem está devendo, sem abrir a agenda de ninguém
