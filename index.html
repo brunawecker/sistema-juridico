@@ -9754,8 +9754,7 @@ function prepCliente(id){
       <button class="btn btp btsm" onclick="addNotaCli('${esc(id)}')">&#128190; Salvar nota</button>
       <div id="notas-cli-${esc(id)}" style="margin-top:7px"></div></div>
     <div id="ct-${esc(id)}" style="margin-top:8px"></div>
-    <div id="cdoc-${esc(id)}" style="margin-top:8px"></div>
-    <div id="ce-${esc(id)}" style="display:none;margin-top:8px"></div>`;
+    <div id="cdoc-${esc(id)}" style="margin-top:8px"></div>`;
   if(E.perfil.head_sim)carregarLembretesCli(id);
   carregarNotasCli(id);
 }
@@ -10411,18 +10410,22 @@ async function verTarefasCliente(id){
           <span>${selo}</span></div>`;}).join("");}
   box.innerHTML=h;
 }
+// ✏ Editar cadastro em TELA SOBREPOSTA (Bruna, 08/12/2026): abre no modal e
+// cobre TODOS os dados que aparecem no cartão; o que era só de head segue só de head
 function toggleEd(id){
-  const box=ge("ce-"+id);const c=E._cli[id];
-  if(box.style.display==="block"){box.style.display="none";return;}
-  box.style.display="block";
+  const c=E._cli[id];if(!c)return;
   const sel=(campo,ops,val)=>`<select class="fsel" id="ed-${campo}-${id}" style="width:100%;margin-bottom:6px"><option value=""></option>${ops.map(o=>`<option ${val===o?"selected":""}>${o}</option>`).join("")}</select>`;
   const inp=(campo,val,ph)=>`<input class="fi" id="ed-${campo}-${id}" value="${esc(val||"")}" placeholder="${ph||""}" style="margin-bottom:6px">`;
-  box.innerHTML=`<div class="painel"><div class="bloco-t">Editar cadastro</div>
+  const corpo=`<div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px">
     <div style="grid-column:1/-1"><label style="font-size:11px">Tipo(s) de contrato (marque quantos precisar)</label>${vertCheckboxes("edvert-"+id,c.vertical)}</div>
     <div><label style="font-size:11px">&#128197; Entrou na casa</label><input type="date" class="fsel" id="ed-inicio-${id}" value="${esc(String(c.data_inicio_dt||"").slice(0,10))}" style="width:100%;margin-bottom:6px"></div>
     <div><label style="font-size:11px">Regime</label>${sel("regime",REGIMES,c.regime)}</div>
     <div><label style="font-size:11px">CNAE principal</label>${inp("cnae",c.cnae,"0000-0/00 — descrição")}</div>
+    <div><label style="font-size:11px">Porte</label>${sel("porte",[...new Set(["ME/EPP","DEMAIS",String(c.porte||"").trim()].filter(Boolean))],String(c.porte||"").trim())}</div>
+    <div><label style="font-size:11px">S&oacute;cio</label>${inp("nome_socio",c.nome_socio)}</div>
+    <div><label style="font-size:11px">&Ecirc;xito do contrato</label>${inp("exito_pct",c.exito_pct,"ex.: 10%")}</div>
+    <div style="grid-column:1/-1"><label style="font-size:11px">Contador parceiro</label>${inp("contador_parceiro",c.contador_parceiro)}</div>
     ${E.perfil.head_sim?`<div style="grid-column:1/-1"><label style="font-size:11px" title="Advogada da carteira — só heads alteram; as tarefas ativas acompanham">&#9878; Head responsável</label>${sel("headcli",["Danielly","Bruna","Eduarda"],String(c.head||"").trim())}</div>`:""}
     <div><label style="font-size:11px">CAPAG</label>${sel("capag",["A","B","C","D","SEM ACESSO","sem ecac"],c.capag)}</div>
     <div><label style="font-size:11px">&#128273; e-CAC</label><select class="fsel" id="ed-ecacsel-${id}" style="width:100%;margin-bottom:6px">
@@ -10450,6 +10453,7 @@ function toggleEd(id){
     <div style="font-size:11px;color:var(--gray);margin-bottom:4px">Tudo do duplicado (tarefas, histórico, casos, documentos, propostas) migra para ESTE cliente e o duplicado é apagado. Fica registrado no histórico. Para mais de um duplicado, repita.</div>
     <input class="fi" id="mg-q-${id}" placeholder="&#128269; Digite 2+ letras do nome do duplicado..." oninput="buscaMescla('${esc(id)}')">
     <div id="mg-res-${id}"></div>`:""}</div>`;
+  modal2("&#9998; Editar cadastro",esc(c.nome)+" &middot; tudo o que aparece no cart&atilde;o pode ser corrigido aqui",corpo);
   // cidades do estado atual já carregadas (cidade só habilita com estado)
   if(String(c.uf||"").trim())carregarCidades(`ed-uf-${id}`,`ed-municipio-${id}`,c.municipio);
 }
@@ -10460,6 +10464,8 @@ async function salvarCadastroHead(id){
   if(!nome){toast("O nome não pode ficar vazio.","erro");return;}
   try{await DB.clienteCadastro(id,nome,doc);}catch(e){toast("Erro: "+e.message,"erro");return;}
   c.nome=nome;if(doc)c.cnpj_cpf=doc;E._cacheT=null;
+  const cl3=(E._clsTodos||[]).find(x=>x.id_cliente===id);if(cl3){cl3.nome=nome;if(doc)cl3.cnpj_cpf=doc;}
+  fecharModal2();E._cliFoco=id;
   toast("Cadastro corrigido — registrado no histórico do cliente.","ok");desenhaClientes();}
 function buscaMescla(id){
   const q=(ge("mg-q-"+id).value||"").trim();const box=ge("mg-res-"+id);
@@ -10473,11 +10479,11 @@ async function mesclarCliente(fica,some){
   const cf=E._cli[fica],cs=E._cli[some];if(!cf||!cs)return;
   if(!confirm(`MESCLAR cadastros?\n\nFICA:  ${cf.nome} (${fica} · ${cf.cnpj_cpf||"sem doc"})\nSOME: ${cs.nome} (${some} · ${cs.cnpj_cpf||"sem doc"})\n\nTudo do segundo migra para o primeiro. Esta ação não tem desfazer automático.`))return;
   try{await DB.clienteFundir(fica,some);}catch(e){toast("Erro: "+e.message,"erro");return;}
-  delete E._cli[some];E._cacheT=null;
+  delete E._cli[some];E._cacheT=null;fecharModal2();
   toast("Cadastros mesclados — registrado no histórico do cliente.","ok");telaClientes();}
 async function salvarCliente(id){
   const g=k=>{const el=ge(`ed-${k}-${id}`);return el?el.value:undefined;};
-  const campos={};["regime","capag","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint","cnae"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
+  const campos={};["regime","capag","franqueado","contrato","municipio","uf","resumo_da_venda","pasta_sharepoint","cnae","porte","nome_socio","exito_pct","contador_parceiro"].forEach(k=>{const v=g(k);if(v!==undefined)campos[k]=v;});
   // 🔑 e-CAC: seleção + complemento viram um valor só (30/11/2026)
   const ecS=g("ecacsel"),ecO=g("ecacobs");
   if(ecS!==undefined&&ecO!==undefined)campos.e_cac=ecacJunta(ecS,ecO);
@@ -10504,7 +10510,10 @@ async function salvarCliente(id){
       texto:`⚖ Head responsável alterada: ${headAntiga||"—"} → ${headNova} (por ${E.perfil.nome_sistema}). ${n} tarefa(s) ativa(s) acompanharam a carteira.`});}catch(e){}
     E._cacheT=null;}
   Object.assign(E._cli[id],campos);
+  const cl2=(E._clsTodos||[]).find(x=>x.id_cliente===id);if(cl2)Object.assign(cl2,campos);
+  fecharModal2();E._cliFoco=id;
   toast(headNova?`Cadastro atualizado — head agora é ${headNova} (tarefas ativas acompanharam).`:"Cadastro atualizado!","ok");
+  desenhaClientes();
 }
 async function salvarRespCliente(id){
   const novo=ge("ra-"+id).value;const c=E._cli[id];
