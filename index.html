@@ -4058,7 +4058,7 @@ function levFichaDef(v){
      // Madu (09/12/2026): cada débito parcela num prazo próprio (9x × 60x) —
      // linhas no lugar da caixinha única; Ygor: deixar claro que é o parcelamento
      // COMUM, não a transação da pergunta acima. Entrada/pedágio: pedido da Madu.
-     {id:"pgfn_conv_lin",tipo:"fut",ent:true,r:"Parcelamento convencional na PGFN (sem desconto) — uma linha por débito (se simulado)",o:"Regularize, simulação do parcelamento — é o parcelamento COMUM, não a negociação/transação da pergunta acima; cada débito no prazo próprio, com a entrada/pedágio dele (o total abaixo soma sozinho)",opc:true,ph:"ex.: débito previdenciário",seed:()=>E._lev.v.pgfn_conv_parcela!=null?[{t:"",n:E._lev.v.pgfn_conv_n?E._lev.v.pgfn_conv_n+"x":"",v:E._lev.v.pgfn_conv_parcela}]:[{t:"",n:"",v:null}]},
+     {id:"pgfn_conv_lin",tipo:"fut",ent:true,r:"Parcelamento convencional na PGFN (sem desconto) — uma linha por débito (se simulado)",o:"Regularize, simulação do parcelamento — é o parcelamento COMUM, não a negociação/transação da pergunta acima; cada débito com o valor total, o nº de parcelas, o pedágio e o valor da parcela (a soma dos pedágios preenche sozinha o campo abaixo)",opc:true,ph:"ex.: débito previdenciário",seed:()=>E._lev.v.pgfn_conv_parcela!=null?[{t:"",n:E._lev.v.pgfn_conv_n?E._lev.v.pgfn_conv_n+"x":"",v:E._lev.v.pgfn_conv_parcela}]:[{t:"",n:"",v:null}]},
      {id:"pgfn_conv_entrada",tipo:"num",r:"Parcelamento convencional — entrada/pedágio TOTAL (soma sozinho quando você preenche a entrada de cada linha; 0 se não houver)",o:"Mesma simulação",opc:true},
      // Raquel (07/12/2026): CDAs uma a uma, dizendo se está prescrita, protestada etc.
      {id:"cdas",tipo:"cda",r:"CDAs — inscrições em dívida ativa, uma por linha (opcional)",o:"Regularize, inscrições — número, valor e situação; o parecer lista e soma por situação"},
@@ -4316,7 +4316,7 @@ const LEV_FUT_SEED=()=>[{t:"Valor da dívida",n:"",v:null},{t:"Desconto",n:"",v:
 // para chegarem ao ORC.orcar junto dos números (Madu, 09/12/2026)
 const LEV_LIN_MOTOR=["atual_lin","pgfn_conv_lin"];
 function levFutSet(g,i,c,v,el){const row=E._lev.l[g][i];
-  if(c==="v"||c==="e"){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row[c]=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
+  if(c==="v"||c==="e"||c==="tot"){const ruim=levTemLetra(v);if(el)el.style.borderColor=ruim?"var(--amber)":"";row[c]=ruim?null:(String(v).trim()===""?null:levParseBR(v));}
   else row[c]=v;
   if(LEV_LIN_MOTOR.includes(g))E._lev.v[g]=E._lev.l[g];
   levConvSoma(g);
@@ -4473,14 +4473,19 @@ function levDesenhaFicha(){
       if(c.tipo==="fut"){if(!E._lev.l[c.id])E._lev.l[c.id]=c.seed?c.seed():LEV_FUT_SEED();
         if(LEV_LIN_MOTOR.includes(c.id))E._lev.v[c.id]=E._lev.l[c.id];   // o motor de precificação lê de v
         const rows=E._lev.l[c.id];
-        const gcols=c.ent?"minmax(130px,1.5fr) minmax(56px,.55fr) minmax(88px,.9fr) minmax(88px,.9fr) 30px":"minmax(150px,1.6fr) minmax(64px,.6fr) minmax(100px,1fr) 30px";
+        // com ent (convencional PGFN): ordem pedida pela Bruna (09/12/2026) —
+        // Tipo de negociação · Valor total · Qtd parcelas · Pedágio · Valor da parcela
+        const gcols=c.ent?"minmax(110px,1.3fr) minmax(86px,.9fr) minmax(58px,.5fr) minmax(80px,.8fr) minmax(90px,.9fr) 30px":"minmax(150px,1.6fr) minmax(64px,.6fr) minmax(100px,1fr) 30px";
+        const cabs=c.ent?["Tipo de negociação","Valor total (R$)","Qtd parcelas","Pedágio (R$)","Valor da parcela (R$)",""]:["O que é","Quantas x","Valor (R$)",""];
+        const din=(id2,i,col)=>`<input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${rows[i][col]!=null?F(rows[i][col]):""}" oninput="levFutSet('${id2}',${i},'${col}',this.value,this)">`;
         return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${esc(c.r)}</div>
-          <div style="display:grid;grid-template-columns:${gcols};gap:6px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--gray);margin-bottom:2px"><span>O que é</span><span>Quantas x</span><span>Valor (R$)</span>${c.ent?"<span>Entrada/pedágio (R$)</span>":""}<span></span></div>
+          <div style="display:grid;grid-template-columns:${gcols};gap:6px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--gray);margin-bottom:2px">${cabs.map(h=>`<span>${h}</span>`).join("")}</div>
           ${rows.map((row,i)=>`<div style="display:grid;grid-template-columns:${gcols};gap:6px;margin-bottom:4px">
             <input class="fi" style="margin:0" placeholder="${esc(c.ph||"ex.: Desconto")}" value="${esc(row.t||"")}" oninput="levFutSet('${c.id}',${i},'t',this.value)">
+            ${c.ent?din(c.id,i,"tot"):""}
             <input class="fi" style="margin:0" placeholder="ex.: 12x" value="${esc(row.n||"")}" oninput="levFutSet('${c.id}',${i},'n',this.value)">
-            <input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.v!=null?F(row.v):""}" oninput="levFutSet('${c.id}',${i},'v',this.value,this)">
-            ${c.ent?`<input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.e!=null?F(row.e):""}" oninput="levFutSet('${c.id}',${i},'e',this.value,this)">`:""}
+            ${c.ent?din(c.id,i,"e"):""}
+            ${din(c.id,i,"v")}
             <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levFutDel('${c.id}',${i})">×</button></div>`).join("")}
           <button type="button" class="btn bts btsm" onclick="levFutAdd('${c.id}')">+ adicionar linha</button>
           <div style="font-size:10.5px;color:var(--gray);margin-top:3px">${esc(c.o)}</div></div>`;}
@@ -4586,7 +4591,7 @@ function levParecerHTML(paraWord){
   const hoje=new Date().toLocaleDateString("pt-BR");
   const li=(r,val)=>`<tr><td style="color:#607D8B;padding:3px 10px 3px 0;border-bottom:1px dashed #CBE0EA">${r}</td><td style="text-align:right;padding:3px 0;border-bottom:1px dashed #CBE0EA;font-family:'DM Mono',Consolas,monospace">${val}</td></tr>`;
   // uma linha por débito (Madu/Ygor, 09/12/2026); ficha antiga cai no campo único
-  const liSim=(rot,id,oldV,oldN)=>levLinhasSim(id,oldV,oldN).map(r=>li(rot+(String(r.t||"").trim()?" — "+esc(r.t):""),(String(r.n||"").trim()?esc(r.n):"—")+" de "+F(r.v)+((+r.e||0)>0?" + entrada de "+F(r.e):""))).join("");
+  const liSim=(rot,id,oldV,oldN)=>levLinhasSim(id,oldV,oldN).map(r=>li(rot+(String(r.t||"").trim()?" — "+esc(r.t):""),(String(r.n||"").trim()?esc(r.n):"—")+" de "+F(r.v)+((+r.tot||0)>0?" — total de "+F(r.tot):"")+((+r.e||0)>0?" + pedágio de "+F(r.e):""))).join("");
   const tb=rows=>!rows.length?`<p style="color:#607D8B;font-size:12px">Nenhum ativo.</p>`
     :`<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>${LEV_REP_COLS.map(c=>`<th style="text-align:left;font-size:10px;color:#607D8B;padding:3px 6px 3px 0">${c}</th>`).join("")}</tr>${
       rows.map(r=>`<tr>${[esc(r.mod||"—"),F(r.total),F(r.parcela),r.sit==="Em impugnação/recurso"?`<b style="color:#8A6D3B">⚖ ${esc(r.sit)}</b>`:esc(r.sit||"—"),r.sit==="Em atraso"?F(r.atraso):(r.sit==="Em impugnação/recurso"&&(r.imp_val!=null||(r.imp_dt||"").trim())?`<b style="color:#C0392B">pagar ${F(r.imp_val??0)}${r.imp_tipo?" — "+esc(String(r.imp_tipo).toLowerCase()):""}${r.imp_dt?" até "+brData(r.imp_dt):""}</b>`:"—")].map(cell=>`<td style="padding:3px 6px 3px 0;border-bottom:1px dashed #CBE0EA">${cell}</td>`).join("")}</tr>`).join("")}</table>`;
@@ -4715,8 +4720,8 @@ function levDadosHTML(d,paraWord){
         else if(it.tipo==="seg"||it.tipo==="txt"){if((x[it.id]||"").trim())val=esc(x[it.id]).replace(/\n/g,"<br>");}
         else if(it.tipo==="rep"){const rows=(l[it.g||it.id]||[]).filter(r2=>r2.mod||r2.total!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
-        else if(it.tipo==="fut"){const rows=(l[it.id]||[]).filter(r2=>r2.v!=null);
-          if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}${(+r2.e||0)>0?" + entrada de "+F(r2.e):""}`).join("<br>");}
+        else if(it.tipo==="fut"){const rows=(l[it.id]||[]).filter(r2=>r2.v!=null||r2.tot!=null);
+          if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}${(+r2.tot||0)>0?" — total de "+F(r2.tot):""}${(+r2.e||0)>0?" + pedágio de "+F(r2.e):""}`).join("<br>");}
         else if(it.tipo==="exe"){const rows=(l[it.id]||[]).filter(r2=>String(r2.n||"").trim()||String(r2.ex||"").trim());
           if(rows.length)val=rows.map(r2=>`<b>${esc(r2.n||"—")}</b>${String(r2.ex||"").trim()?" · "+esc(r2.ex):""} · ${r2.st||"—"} · adv habilitado: ${r2.adv==="Sim"?"sim":"não"}${(r2.cit||"").trim()?" · citação "+brData(r2.cit):""}${String(r2.blq||"").trim()?" · bloqueios: "+esc(r2.blq):""}${r2.st==="SUSPENSO"&&String(r2.susp||"").trim()?" · suspensão: "+esc(r2.susp):""}`).join("<br>");}
         else if(it.tipo==="reneg"){const rows=(l.reneg||[]).filter(r2=>r2.neg!=null&&r2.neg!==""&&(l.neg_pgfn||[])[+r2.neg]);
