@@ -4007,7 +4007,7 @@ function levFichaDef(v){
      {id:"pedagio_rf",tipo:"num",r:"Simulação de regularização: entrada/pedágio exigido (0 se não houver)",o:"Simulação do parcelamento no e-CAC"},
      // Ygor (09/12/2026): simplificado e Simples Nacional parcelam em prazos
      // diferentes — uma linha por tipo de débito, no lugar da caixinha única
-     {id:"rfb_sim_lin",tipo:"fut",r:"Parcelamento simulado na Receita — uma linha por tipo de débito (ex.: Simplificado · Simples Nacional)",o:"Simulação do parcelamento no e-CAC — diga qual débito, em quantas x e o valor da parcela",seed:()=>E._lev.v.rfb_sim_parcela!=null?[{t:"",n:E._lev.v.rfb_sim_n?E._lev.v.rfb_sim_n+"x":"",v:E._lev.v.rfb_sim_parcela}]:[{t:"",n:"",v:null}]}]},
+     {id:"rfb_sim_lin",tipo:"fut",r:"Parcelamento simulado na Receita — uma linha por tipo de débito (ex.: Simplificado · Simples Nacional)",o:"Simulação do parcelamento no e-CAC — diga qual débito, em quantas x e o valor da parcela",ph:"ex.: Simples Nacional",seed:()=>E._lev.v.rfb_sim_parcela!=null?[{t:"",n:E._lev.v.rfb_sim_n?E._lev.v.rfb_sim_n+"x":"",v:E._lev.v.rfb_sim_parcela}]:[{t:"",n:"",v:null}]}]},
    {t:"3 · PGFN",itens:[
      {id:"pgfn_total",tipo:"num",r:"Valor total inscrito em Dívida Ativa da União",o:"Regularize, dívida ativa"},
      {id:"pgfn_cobranca",tipo:"num",r:"Valor em cobrança (sem negociação)",o:"Regularize"},
@@ -4022,7 +4022,9 @@ function levFichaDef(v){
      {id:"divida_municipal",tipo:"num",r:"Dívida municipal — ISS, IPTU, taxas (opcional)",o:"Portal de dívida ativa do município — só se for precificar a regularização municipal",opc:true,so:()=>!levMunSemAcesso()},
      // Madu (09/12/2026): simulação municipal opcional — nem sempre dá para
      // consultar; quando der, registra para constar no parecer
-     {id:"mun_sim_lin",tipo:"fut",r:"Simulação de parcelamento municipal (opcional)",o:"Portal do município — nem sempre a consulta sai; quando sair, uma linha por débito",opc:true,so:()=>!levMunSemAcesso(),seed:()=>[{t:"",n:"",v:null}]},
+     {id:"mun_sim_lin",tipo:"fut",ph:"ex.: ISS 2023",r:"Simulação de parcelamento municipal (opcional)",o:"Portal do município — nem sempre a consulta sai; quando sair, uma linha por débito",opc:true,so:()=>!levMunSemAcesso(),seed:()=>[{t:"",n:"",v:null}]},
+     // Madu (09/12/2026): entrada da simulação municipal
+     {id:"mun_sim_entrada",tipo:"num",r:"Simulação municipal — entrada exigida (0 se não houver)",o:"Mesma simulação",opc:true,so:()=>!levMunSemAcesso()},
      {tipo:"autoGlobal"},
      {id:"neg_pgfn",tipo:"rep",r:"Negociações/parcelamentos ATIVOS na PGFN (dívida suspensa)",o:"Regularize, negociações"},
      {id:"pgfn_adesao_prazo",tipo:"date",r:"Prazo de adesão da negociação disponível na PGFN (se houver)",o:"Regularize — prazo do edital/negociação",opc:true},
@@ -4031,7 +4033,7 @@ function levFichaDef(v){
      // Madu (09/12/2026): cada débito parcela num prazo próprio (9x × 60x) —
      // linhas no lugar da caixinha única; Ygor: deixar claro que é o parcelamento
      // COMUM, não a transação da pergunta acima. Entrada/pedágio: pedido da Madu.
-     {id:"pgfn_conv_lin",tipo:"fut",r:"Parcelamento convencional na PGFN (sem desconto) — uma linha por débito (se simulado)",o:"Regularize, simulação do parcelamento — é o parcelamento COMUM, não a negociação/transação da pergunta acima; cada débito no prazo próprio",opc:true,seed:()=>E._lev.v.pgfn_conv_parcela!=null?[{t:"",n:E._lev.v.pgfn_conv_n?E._lev.v.pgfn_conv_n+"x":"",v:E._lev.v.pgfn_conv_parcela}]:[{t:"",n:"",v:null}]},
+     {id:"pgfn_conv_lin",tipo:"fut",r:"Parcelamento convencional na PGFN (sem desconto) — uma linha por débito (se simulado)",o:"Regularize, simulação do parcelamento — é o parcelamento COMUM, não a negociação/transação da pergunta acima; cada débito no prazo próprio",opc:true,ph:"ex.: débito previdenciário",seed:()=>E._lev.v.pgfn_conv_parcela!=null?[{t:"",n:E._lev.v.pgfn_conv_n?E._lev.v.pgfn_conv_n+"x":"",v:E._lev.v.pgfn_conv_parcela}]:[{t:"",n:"",v:null}]},
      {id:"pgfn_conv_entrada",tipo:"num",r:"Parcelamento convencional — entrada/pedágio exigido (0 se não houver; mais de um débito, some as entradas)",o:"Mesma simulação",opc:true},
      // Raquel (07/12/2026): CDAs uma a uma, dizendo se está prescrita, protestada etc.
      {id:"cdas",tipo:"cda",r:"CDAs — inscrições em dívida ativa, uma por linha (opcional)",o:"Regularize, inscrições — número, valor e situação; o parecer lista e soma por situação"},
@@ -4051,7 +4053,7 @@ function levFichaDef(v){
      // classificação ATUAL — e a garantia se precifica por ela
      // Madu (09/12/2026): mesma mexida da simulação — uma linha por débito;
      // a garantia se compara com a SOMA das parcelas mensais (ok da Bruna)
-     {id:"atual_lin",tipo:"fut",r:"Negociação disponível HOJE (classe atual) — uma linha por débito",o:"Simulação no Regularize com a CAPAG atual — a garantia se compara com a soma das parcelas mensais",so:levCapagVis,opc:true,seed:()=>E._lev.v.atual_parcela!=null?[{t:"",n:E._lev.v.atual_n?E._lev.v.atual_n+"x":"",v:E._lev.v.atual_parcela}]:[{t:"",n:"",v:null}]},
+     {id:"atual_lin",tipo:"fut",r:"Negociação disponível HOJE (classe atual) — uma linha por débito",o:"Simulação no Regularize com a CAPAG atual — a garantia se compara com a soma das parcelas mensais",so:levCapagVis,opc:true,ph:"ex.: inscrição em dívida ativa",seed:()=>E._lev.v.atual_parcela!=null?[{t:"",n:E._lev.v.atual_n?E._lev.v.atual_n+"x":"",v:E._lev.v.atual_parcela}]:[{t:"",n:"",v:null}]},
      {id:"desconto_laudo",tipo:"num",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",so:levCapagVis},
      {id:"exec_fed",tipo:"int",r:"Nº de execuções fiscais federais",o:"PJe / sistemas dos tribunais"},
      {id:"exec_est",tipo:"int",r:"Nº de execuções estaduais",o:"e-SAJ / Projudi"},
@@ -4401,7 +4403,7 @@ function levDesenhaFicha(){
         return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${esc(c.r)}</div>
           <div style="display:grid;grid-template-columns:${gcols};gap:6px;font-size:9px;font-weight:700;text-transform:uppercase;color:var(--gray);margin-bottom:2px"><span>O que é</span><span>Quantas x</span><span>Valor (R$)</span><span></span></div>
           ${rows.map((row,i)=>`<div style="display:grid;grid-template-columns:${gcols};gap:6px;margin-bottom:4px">
-            <input class="fi" style="margin:0" placeholder="ex.: Desconto" value="${esc(row.t||"")}" oninput="levFutSet('${c.id}',${i},'t',this.value)">
+            <input class="fi" style="margin:0" placeholder="${esc(c.ph||"ex.: Desconto")}" value="${esc(row.t||"")}" oninput="levFutSet('${c.id}',${i},'t',this.value)">
             <input class="fi" style="margin:0" placeholder="ex.: 12x" value="${esc(row.n||"")}" oninput="levFutSet('${c.id}',${i},'n',this.value)">
             <input class="fi" style="margin:0" inputmode="decimal" placeholder="0,00" value="${row.v!=null?F(row.v):""}" oninput="levFutSet('${c.id}',${i},'v',this.value,this)">
             <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levFutDel('${c.id}',${i})">×</button></div>`).join("")}
@@ -4533,7 +4535,7 @@ function levParecerHTML(paraWord){
     ${h4("Simulação de regularização direta na RFB")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Entrada/pedágio exigido",F(v.pedagio_rf??null))}${liSim("Parcelamento simulado","rfb_sim_lin",v.rfb_sim_parcela,v.rfb_sim_n)||li("Parcelamento simulado","—")}</table>
     ${h3("3. PGFN")}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",levEstSemAcesso()?`<b style="color:#8A6D3B">não consultada — exige ${esc(levEstAcessoRot())}</b>`:F(v.divida_estadual??null))}${levMunSemAcesso()?li("Dívida municipal",`<b style="color:#8A6D3B">não consultada — exige ${esc(levMunAcessoRot())}</b>`):(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN"+(levEstSemAcesso()?"":" + Estadual")+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}${(x.pgfn_adesao_mod||"").trim()?li("Negociação disponível (modalidade)",esc(x.pgfn_adesao_mod)):""}${liSim("Parcelamento convencional na PGFN","pgfn_conv_lin",v.pgfn_conv_parcela,v.pgfn_conv_n)}${(v.pgfn_conv_entrada||0)>0?li("Parcelamento convencional — entrada/pedágio",F(v.pgfn_conv_entrada)):""}${liSim("Parcelamento municipal simulado","mun_sim_lin")}</table>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Total inscrito em Dívida Ativa da União",F(v.pgfn_total??null))}${li("Em cobrança (sem negociação)",F(v.pgfn_cobranca??null))}${li("Dívida estadual",levEstSemAcesso()?`<b style="color:#8A6D3B">não consultada — exige ${esc(levEstAcessoRot())}</b>`:F(v.divida_estadual??null))}${levMunSemAcesso()?li("Dívida municipal",`<b style="color:#8A6D3B">não consultada — exige ${esc(levMunAcessoRot())}</b>`):(v.divida_municipal||0)>0?li("Dívida municipal",F(v.divida_municipal)):""}${li("<b>Dívida global (RFB + PGFN"+(levEstSemAcesso()?"":" + Estadual")+((v.divida_municipal||0)>0?" + Municipal":"")+")</b>","<b>"+F(levTotalGlobal())+"</b>")}${(x.pgfn_adesao_prazo||"").trim()?li("Prazo de adesão da negociação disponível",brData(x.pgfn_adesao_prazo)):""}${(x.pgfn_adesao_mod||"").trim()?li("Negociação disponível (modalidade)",esc(x.pgfn_adesao_mod)):""}${liSim("Parcelamento convencional na PGFN","pgfn_conv_lin",v.pgfn_conv_parcela,v.pgfn_conv_n)}${(v.pgfn_conv_entrada||0)>0?li("Parcelamento convencional — entrada/pedágio",F(v.pgfn_conv_entrada)):""}${liSim("Parcelamento municipal simulado","mun_sim_lin")}${(v.mun_sim_entrada||0)>0?li("Parcelamento municipal — entrada",F(v.mun_sim_entrada)):""}</table>
     ${levEstSemAcesso()?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Débitos estaduais não verificados:</b> a consulta na SEFAZ do estado exige ${esc(levEstAcessoRot())}, que não está disponível. A ausência dessa informação <b>não significa que a empresa não possui pendências estaduais</b>. Para concluir a análise, é necessário disponibilizar esse acesso.</p>`:""}
     ${levMunSemAcesso()?`<p style="font-size:13px;background:#FFF6E8;border-left:4px solid #E8A33D;padding:7px 11px;border-radius:0 8px 8px 0"><b style="color:#8A6D3B">⚠ Débitos municipais não verificados:</b> a consulta no portal do município exige ${esc(levMunAcessoRot())}, que não está disponível. A ausência dessa informação <b>não significa que a empresa não possui pendências municipais</b> (ISS, IPTU, taxas). Para concluir a análise, é necessário disponibilizar esse acesso.</p>`:""}
     ${(()=>{const rows=levCdaUteis();if(!rows.length)return "";
