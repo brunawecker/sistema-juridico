@@ -4657,7 +4657,9 @@ function levDadosHTML(d,paraWord){
 // parecer e para a versão comercial; cabeçalhos e colunas com alinhamento
 // próprio (inline) continuam como estão
 function levDocHtml(miolo,nomeBase){
-  return `<html><head><meta charset="utf-8"><title>${esc(nomeBase)}</title><style>body,p,li,div{text-align:justify}</style></head><body style="font-family:Calibri,Arial,sans-serif;font-size:12pt;text-align:justify">${miolo}</body></html>`;}
+  // margem de 2cm declarada (caso FRIO IDEAL, 09/12/2026): sem o @page, o Word
+  // aplicava os 3cm padrão dele e o documento ficava com "muita margem"
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>${esc(nomeBase)}</title><style>@page WordSection1{size:595.3pt 841.9pt;margin:2cm 2cm 2cm 2cm}div.WordSection1{page:WordSection1}body,p,li,div{text-align:justify}</style></head><body style="font-family:Calibri,Arial,sans-serif;font-size:12pt;text-align:justify"><div class="WordSection1">${miolo}</div></body></html>`;}
 function levDocBlob(miolo,nomeBase){return new Blob(["﻿"+levDocHtml(miolo,nomeBase)],{type:"application/msword"});}
 function baixarBlob(blob,nomeArquivo){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);
