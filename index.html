@@ -3873,26 +3873,44 @@ function creditosC(e){const c=+e.creditos||0;const v=r2(c*P.CRED_PCT);
 function prescricaoC(){return{nome:"Acompanhamento de prescrição",alerta:"verde",valor:r2(P.PRESC_ENTRADA),
   mensal:r2(P.PRESC_MENSAL),pag:pag(P.PRESC_ENTRADA),
   mem:[["Entrada",fmt(P.PRESC_ENTRADA)],["Mensal",fmt(P.PRESC_MENSAL)],["Êxito","20% sobre o que for extinto"]]};}
+// êxito do CONTRATO (Ygor, 09/12/2026): cliente já ativo pode ter percentual
+// diferente dos 20% padrão — o assessor informa na precificação (vem sugerido
+// do cadastro, campo "Êxito do contrato"). Vale para o "Só êxito" e para o
+// êxito geral sobre o desconto; o boleto mantém a proporção 1,5× do à vista.
+function pctExito(e){let p=+((e||{}).exito_pct_caso)||0;if(p>0&&p<1)p=p*100;
+  return p>0&&p<=100?p/100:P.EXITO_PCT;}
+const pctTx=p=>(Math.round(p*1000)/10).toLocaleString("pt-BR");
 function soExitoC(e){const d=+e.desconto_projetado||0;
   if(d<=0)return{nome:"Só êxito",alerta:"vermelho",msg:"Informe o desconto projetado na transação.",valor:null,mem:[]};
-  const av=r2(d*P.SO_AVISTA),bol=r2(d*P.SO_BOLETO/6);
+  const pct=pctExito(e);const av=r2(d*pct),bol=r2(d*pct*1.5/6);
   return{nome:"Só êxito",alerta:"verde",exito:true,valor:av,soBoleto:bol,
-    mem:[["Desconto projetado",fmt(d)],["À vista (20%)",fmt(av)],["Boleto (30% em 6x)","6x de "+fmt(bol)]]};}
+    mem:[["Desconto projetado",fmt(d)],["À vista ("+pctTx(pct)+"%)",fmt(av)],["Boleto ("+pctTx(pct*1.5)+"% em 6x)","6x de "+fmt(bol)]]};}
 function exitoGeral(e,temLaudo){const base=temLaudo?(+e.desconto_laudo||0):(+e.desconto_projetado||0);
-  return base>0?{valor:r2(base*P.EXITO_PCT),base}:{valor:null};}
+  const pct=pctExito(e);
+  return base>0?{valor:r2(base*pct),base,pct}:{valor:null,pct};}
+// Auditoria Contabilize (Bruna, 09/12/2026): resolve CAPAG omissa /
+// declarações em atraso. AINDA SEM TABELA: o assessor informa o valor e
+// JUSTIFICA a precificação — os dados ficam guardados na ficha para, no
+// futuro, virar regra (mesmo espírito do PRF).
+function audContC(e){const v=+e.audcont_valor||0;const j=String(e.audcont_justif||"").trim();
+  if(v<=0)return{nome:"Auditoria Contabilize",alerta:"vermelho",msg:"Informe o valor da auditoria — ainda não há tabela; o valor é definido caso a caso.",valor:null,mem:[]};
+  if(!j)return{nome:"Auditoria Contabilize",alerta:"vermelho",msg:"Justifique a precificação — é essa justificativa que vai construir o padrão de cobrança.",valor:null,mem:[]};
+  const vr=r2(v);
+  return{nome:"Auditoria Contabilize",alerta:"verde",valor:vr,pag:pag(vr),
+    mem:[["Valor informado",fmt(vr)],["Justificativa",j]]};}
 function municipalC(e){const d=+e.divida_municipal||0;
   if(d<=0)return{nome:"Regularização municipal",alerta:"vermelho",msg:"Informe o valor da dívida municipal (ISS, IPTU, taxas) para calcular.",valor:null,mem:[]};
   const base=r2(faixas(d,P.MUN_FAIXAS));const v=r2(Math.max(base,P.MUN_PISO));
   return{nome:"Regularização municipal",alerta:"verde",valor:v,pag:pag(v),
     mem:[["Dívida municipal",fmt(d)],["Faixas","5% até 100 mil · 4% de 100 a 500 mil · 3% acima"],["Calculado",fmt(base)],["Piso",fmt(P.MUN_PISO)]]};}
-const CALC={msmig:msMigracao,msimp:msImpedimento,laudo:laudoC,gar:garantiasC,liq:liquidezC,cred:creditosC,presc:prescricaoC,soex:soExitoC,mun:municipalC};
+const CALC={msmig:msMigracao,msimp:msImpedimento,laudo:laudoC,gar:garantiasC,liq:liquidezC,cred:creditosC,presc:prescricaoC,soex:soExitoC,mun:municipalC,audcont:audContC};
 function orcar(produtos,e){
   const blocos=produtos.map(p=>Object.assign({chave:p},CALC[p](e)));
   const fixos=blocos.filter(b=>b.pag&&b.alerta!=="vermelho"&&!b.exito&&b.chave!=="soex");
   const totalFixo=r2(fixos.reduce((s,b)=>s+b.valor,0));
   const ex=produtos.includes("soex")?{valor:null}:exitoGeral(e,produtos.includes("laudo"));
   return{blocos,totalFixo,exito:ex};}
-return{P,r2,fmt,faixas,pag,pagTxt,orcar,CALC};
+return{P,r2,fmt,faixas,pag,pagTxt,orcar,CALC,pctExito,pctTx};
 })();
 const LEV_PRODUTOS=[
   {k:"msmig",n:"MS de migração",d:"destravar migração de parcelamento na Receita",fixo:true},
@@ -3903,6 +3921,7 @@ const LEV_PRODUTOS=[
   {k:"cred",n:"Recuperação de créditos",d:"êxito sobre créditos apurados",fixo:false},
   {k:"presc",n:"Acompanhamento de prescrição",d:"entrada + mensal + êxito sobre o extinto",fixo:true},
   {k:"mun",n:"Regularização municipal",d:"parcelamento/REFIS no município — 3% a 5% do débito, mínimo 1.500",fixo:true},
+  {k:"audcont",n:"Auditoria Contabilize",d:"resolver CAPAG omissa / declarações em atraso — valor caso a caso + justificativa",fixo:true},
   {k:"soex",n:"Só êxito",d:"sem honorário fixo — não combina com os fixos",fixo:false,exclusivo:true}];
 // variante da ficha pela SITUAÇÃO DO CLIENTE (Bruna, 03/12/2026): cliente
 // OFICIAL = completa (COM: prescrição intercorrente + auditoria do débito);
@@ -4240,7 +4259,11 @@ function levNum(id,val,el){
   E._lev.v.rfb_total=levTotalRFB();levSalvaAgenda();levChips();levResumoCard();}
 function levNumBlur(el,id,tipo){const v=E._lev.v[id];
   if(v!=null&&v!==0)el.value=tipo==="int"?String(Math.round(v)):ORC.fmt(v);
-  if(["exec_fed","exec_est","exec_mun","rfb_simples","rfb_demais","rfb_prev"].includes(id))levDesenhaFicha();}
+  if(["exec_fed","exec_est","exec_mun","rfb_simples","rfb_demais","rfb_prev"].includes(id))levDesenhaFicha();
+  // aba Precificação visível: recalcula o orçamento ao sair do campo (sem
+  // isso o % de êxito do Ygor não refletia na hora — 09/12/2026)
+  const pre=ge("lev-v-pre");
+  if(pre&&pre.style.display!=="none"&&LEV_PRE_CAMPOS.some(c=>c.id===id))levDesenhaPre();}
 function levSeg(id,o){E._lev.x[id]=o;levSalvaAgenda();levDesenhaFicha();}
 function levTxt(id,val){E._lev.x[id]=val;levSalvaAgenda();levResumoCard();}
 // débitos estaduais sem consulta (Madu, 07/12/2026)
@@ -4509,7 +4532,7 @@ async function levVcGerar(){
   const o=L.sel.length?levAplicaAjustes(ORC.orcar(L.sel,L.v)):{totalFixo:0,exito:null};
   let hon=levTextoProposta()
     +(L.sel.length?"\nTotal do investimento fixo à vista: "+(o.totalFixo>0?ORC.fmt(o.totalFixo):"—")
-    +" · Êxito estimado: "+(o.exito&&o.exito.valor!=null?ORC.fmt(o.exito.valor):"20% sobre o desconto obtido"):"");
+    +" · Êxito estimado: "+(o.exito&&o.exito.valor!=null?ORC.fmt(o.exito.valor):ORC.pctTx(ORC.pctExito(L.v))+"% sobre o desconto obtido"):"");
   // PRF marcado: a IA recebe a seção aprovada e precisa reproduzi-la no fim
   if(levPrfOn())hon+="\n\nASSESSORIA JURÍDICA (PRF) INCLUÍDA NESTA PROPOSTA — inclua, como seção própria ao FINAL do documento (antes dos próximos passos), com o título abaixo e TODOS os itens (pode adaptar o tom, não omitir nada):\n"+levPrfSecaoTexto();
   const bt=ge("lev-vc-btn");
@@ -4978,7 +5001,10 @@ const LEV_PRE_CAMPOS=[
   {id:"desconto_laudo",r:"Desconto projetado com a reclassificação",o:"Simulação com a CAPAG revisada",p:["laudo"]},
   {id:"desconto_projetado",r:"Desconto projetado na transação",o:"Simulação da transação",p:["soex"],extra:true},
   {id:"divida_municipal",r:"Dívida municipal (ISS, IPTU, taxas)",o:"Portal de dívida ativa do município",p:["mun"]},
-  {id:"creditos",r:"Créditos apurados",o:"Levantamento de créditos",p:["cred"]}];
+  {id:"creditos",r:"Créditos apurados",o:"Levantamento de créditos",p:["cred"]},
+  {id:"audcont_valor",r:"Valor da auditoria Contabilize",o:"definido caso a caso — ainda não há tabela",p:["audcont"]},
+  {id:"audcont_justif",r:"Justificativa da precificação *",o:"como você chegou no valor — essas justificativas vão construir o padrão de cobrança",p:["audcont"],tipo:"txt"},
+  {id:"exito_pct_caso",r:"Êxito do contrato (%)",o:"percentual do contrato do cliente — vazio = 20% padrão",p:["soex"],extra:true}];
 function levTgl(k){const L=E._lev;
   L.sel=L.sel.includes(k)?L.sel.filter(x=>x!==k):[...L.sel,k];
   levSalvaAgenda();levDesenhaPre();}
@@ -5147,6 +5173,14 @@ function levDesenhaPre(){
   let vis=LEV_PRE_CAMPOS.filter(c=>c.p.some(p=>L.sel.includes(p)));
   if(L.sel.length&&!L.sel.includes("laudo")&&!L.sel.includes("soex")&&!vis.some(c=>c.id==="desconto_projetado"))
     vis=vis.concat([Object.assign({},LEV_PRE_CAMPOS.find(c=>c.id==="desconto_projetado"),{opc:true})]);
+  // êxito do CONTRATO (Ygor, 09/12/2026): o % aparece sempre que há produto
+  // marcado (o êxito geral usa ele) e vem sugerido do cadastro do cliente
+  if(L.sel.length&&!vis.some(c=>c.id==="exito_pct_caso"))
+    vis=vis.concat([LEV_PRE_CAMPOS.find(c=>c.id==="exito_pct_caso")]);
+  if(L.v.exito_pct_caso==null){
+    let cp=parseFloat(String((L.cad||{}).exito_pct||"").replace("%","").replace(",","."));
+    if(cp>0&&cp<1)cp=Math.round(cp*1000)/10;
+    if(cp>0&&cp<=100)L.v.exito_pct_caso=cp;}
   // classe atual em LINHAS na ficha (Madu, 09/12/2026): os campos únicos saem
   // daqui — o motor usa a soma das linhas; edição é na ficha (seção CAPAG)
   const linAt=((L.l||{}).atual_lin||[]).map(r=>({t:String(r.t||"").trim(),v:+r.v||0,n:parseInt(String(r.n||"").replace(/\D/g,""),10)||0})).filter(r=>r.v>0&&r.n>0);
@@ -5155,6 +5189,9 @@ function levDesenhaPre(){
     :`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px">`+vis.map(c=>{
       if(c.tipo==="sel")return `<div><div style="font-size:12px;font-weight:700;margin-bottom:3px">${c.r}</div>
         <select class="fsel" style="margin:0" onchange="E._lev.v['${c.id}']=+this.value;levSalvaAgenda();levDesenhaPre()">${c.ops.map(x2=>`<option value="${x2[0]}" ${L.v[c.id]==x2[0]?"selected":""}>${x2[1]}</option>`).join("")}</select>
+        <div style="font-size:10.5px;color:var(--gray)">${c.o}</div></div>`;
+      if(c.tipo==="txt")return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${c.r}</div>
+        <textarea class="fta" rows="2" placeholder="ex.: porte da empresa, nº de declarações em atraso, urgência do cliente…" oninput="E._lev.v['${c.id}']=this.value;levSalvaAgenda()" onblur="levDesenhaPre()">${esc(String(L.v[c.id]||""))}</textarea>
         <div style="font-size:10.5px;color:var(--gray)">${c.o}</div></div>`;
       const v=L.v[c.id];const daFicha=v!=null&&!c.extra;
       return `<div><div style="font-size:12px;font-weight:700;margin-bottom:3px">${c.r}${daFicha?' <span style="font-weight:400;color:var(--green)">· do levantamento ✓</span>':c.opc?' <span style="font-weight:400;color:var(--gray)">(p/ estimar o êxito)</span>':""}</div>
@@ -5203,7 +5240,7 @@ function levDesenhaPre(){
       <div><div style="font-size:9.5px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Investimento fixo à vista</div>
         <div style="font-size:18px;font-family:'DM Mono',monospace">${o.totalFixo>0?F(o.totalFixo):"—"}</div></div>
       <div><div style="font-size:9.5px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Êxito estimado</div>
-        <div style="font-size:18px;font-family:'DM Mono',monospace">${L.sel.includes("soex")?F((o.blocos.find(b=>b.chave==="soex")||{}).valor??null):(o.exito.valor!=null?F(o.exito.valor):"20% s/ desconto")}</div></div>
+        <div style="font-size:18px;font-family:'DM Mono',monospace">${L.sel.includes("soex")?F((o.blocos.find(b=>b.chave==="soex")||{}).valor??null):(o.exito.valor!=null?F(o.exito.valor):ORC.pctTx(ORC.pctExito(L.v))+"% s/ desconto")}</div></div>
       <button class="btn" style="background:white;color:var(--dani)" onclick="levCopiarProposta()">Copiar texto da proposta</button></div>`;}
   box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">💡 Débitos, entradas e CAPAG <b>já vieram do levantamento</b> — marque os produtos e confira. Amarelo = requer aprovação de ${ORC.P.APROVADORES}; vermelho = corrija o dado.</div>
     <div class="bloco-t">O que vai na proposta? (pode mais de um)</div>
@@ -5229,7 +5266,7 @@ function levTextoProposta(){
     else if(b.chave==="presc")Ls.push(`${nome}: entrada de ${F(b.valor)}; mensal de ${F(b.mensal)}; êxito de 20% sobre o que for extinto`);
     else if(b.exito)Ls.push(`${nome}: honorários no êxito (${b.chave==="cred"?"30% sobre os créditos recuperados":"10% da redução da entrada"})`);
     else Ls.push(`${nome}: ${ORC.pagTxt(b.pag)}`);});
-  if(!L.sel.includes("soex"))Ls.push("Êxito: 20% sobre o desconto obtido");
+  if(!L.sel.includes("soex"))Ls.push("Êxito: "+ORC.pctTx(ORC.pctExito(L.v))+"% sobre o desconto obtido");
   if(levPrfOn())Ls.push(levPrfLinha());
   return Ls.join("\n");}
 function levCopiarProposta(){levCopia(levTextoProposta(),"Texto da proposta copiado — sem cifrão e sem memória de cálculo, pronto para colar.");}
