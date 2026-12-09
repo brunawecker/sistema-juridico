@@ -3773,8 +3773,10 @@ function chkVigiaPara(){if(E._chkVigia){clearInterval(E._chkVigia);E._chkVigia=n
 // precificação e texto da proposta. Regras de preço: espec. 19/11/2026
 // (16 casos de teste oficiais batendo centavo a centavo). Dados: sql/163.
 var ORC=(function(){
-const P={EXITO_PCT:.20,SO_AVISTA:.20,SO_BOLETO:.30,LIQ_PCT:.10,CRED_PCT:.30,
+const P={EXITO_PCT:.20,SO_AVISTA:.20,SO_CARTAO:.30,LIQ_PCT:.10,CRED_PCT:.30,
   CARTAO_FATOR:1.12,BOL6_FATOR:1.20,
+  // boleto parcelado SÓ acima deste total de honorários fixos (Bruna, 09/12/2026)
+  BOLETO_MIN:50000,
   LAUDO_FAIXAS:[[100000,.10],[500000,.05],[1000000,.025],[Infinity,.01]],
   LAUDO_FATOR_MEDIA:.80,QUEDA_ALTA:.40,QUEDA_MEDIA:.65,
   LAUDO_PISO:7800,LAUDO_MARGEM:.80,TRAVA_BENEF:.15,LAUDO_ESTUDO:3800,
@@ -3796,7 +3798,9 @@ const r2=v=>Math.round((v+Number.EPSILON)*100)/100;
 const fmt=v=>v==null?"—":v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
 function faixas(v,f){let t=0,ant=0;for(const[lim,pct]of f){if(v<=ant)break;t+=(Math.min(v,lim)-ant)*pct;ant=lim;}return t;}
 function pag(v){return{avista:r2(v),cartao:r2(v*P.CARTAO_FATOR/12),b3:r2(v/3),b6:r2(v*P.BOL6_FATOR/6)};}
-const pagTxt=p=>`${fmt(p.avista)} à vista; ou 12x de ${fmt(p.cartao)} no cartão de crédito; ou 3x de ${fmt(p.b3)} no boleto sem acréscimo; ou 6x de ${fmt(p.b6)} no boleto`;
+// boleto parcelado (3x/6x) só entra quando os honorários FIXOS da proposta
+// passam de P.BOLETO_MIN — regra da Bruna, 09/12/2026
+const pagTxt=(p,comBoleto)=>`${fmt(p.avista)} à vista; ou 12x de ${fmt(p.cartao)} no cartão de crédito`+(comBoleto?`; ou 3x de ${fmt(p.b3)} no boleto sem acréscimo; ou 6x de ${fmt(p.b6)} no boleto`:"");
 function msMigracao(e){const ped=+e.pedagio_rf||0,rfb=+e.rfb_total||0;
   const base=ped>0?ped*P.MSMIG_PCT_PEDAGIO:faixas(rfb,P.MS_FAIXAS);
   const v=r2(Math.max(r2(base),P.MSMIG_PISO));
@@ -3882,9 +3886,11 @@ function pctExito(e){let p=+((e||{}).exito_pct_caso)||0;if(p>0&&p<1)p=p*100;
 const pctTx=p=>(Math.round(p*1000)/10).toLocaleString("pt-BR");
 function soExitoC(e){const d=+e.desconto_projetado||0;
   if(d<=0)return{nome:"Só êxito",alerta:"vermelho",msg:"Informe o desconto projetado na transação.",valor:null,mem:[]};
-  const pct=pctExito(e);const av=r2(d*pct),bol=r2(d*pct*1.5/6);
-  return{nome:"Só êxito",alerta:"verde",exito:true,valor:av,soBoleto:bol,
-    mem:[["Desconto projetado",fmt(d)],["À vista ("+pctTx(pct)+"%)",fmt(av)],["Boleto ("+pctTx(pct*1.5)+"% em 6x)","6x de "+fmt(bol)]]};}
+  // sem boleto no Só êxito (Bruna, 09/12/2026): a alternativa parcelada é
+  // CARTÃO em até 12x, mantendo a proporção 1,5× do à vista (20% → 30%)
+  const pct=pctExito(e);const av=r2(d*pct),cart=r2(d*pct*1.5/12);
+  return{nome:"Só êxito",alerta:"verde",exito:true,valor:av,soCartao:cart,
+    mem:[["Desconto projetado",fmt(d)],["À vista ("+pctTx(pct)+"%)",fmt(av)],["Cartão ("+pctTx(pct*1.5)+"% em até 12x)","12x de "+fmt(cart)]]};}
 function exitoGeral(e,temLaudo){const base=temLaudo?(+e.desconto_laudo||0):(+e.desconto_projetado||0);
   const pct=pctExito(e);
   return base>0?{valor:r2(base*pct),base,pct}:{valor:null,pct};}
@@ -3909,7 +3915,7 @@ function orcar(produtos,e){
   const fixos=blocos.filter(b=>b.pag&&b.alerta!=="vermelho"&&!b.exito&&b.chave!=="soex");
   const totalFixo=r2(fixos.reduce((s,b)=>s+b.valor,0));
   const ex=produtos.includes("soex")?{valor:null}:exitoGeral(e,produtos.includes("laudo"));
-  return{blocos,totalFixo,exito:ex};}
+  return{blocos,totalFixo,exito:ex,comBoleto:totalFixo>P.BOLETO_MIN};}
 return{P,r2,fmt,faixas,pag,pagTxt,orcar,CALC,pctExito,pctTx};
 })();
 const LEV_PRODUTOS=[
@@ -4725,11 +4731,11 @@ function levDadosHTML(d,paraWord){
       h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Precificação</div><table style="width:100%;border-collapse:collapse">${(d.sel||[]).length?linha("Produtos marcados",esc(d.sel.map(k=>(LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k).join(", "))):""}${o&&o.totalFixo>0?linha("Investimento fixo à vista",F(o.totalFixo)):""}${prfOn?linha("PRF — Assessoria jurídica",esc(levPrfInvestimento()))+(pd.forma?linha("PRF — forma de pagamento",esc(pd.forma)):""):""}</table>`;}
     // venda conjugada (PE + PI): divisão e sugestão do PRF — SÓ no levantamento interno
     if(String(x.conj_on||"")==="Sim"){const r=levConjResumo();if(r){
-      const pagTxt=p=>p?`à vista ${F(p.avista)}; cartão 12x de ${F(p.cartao)}; boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:"—";
+      const pagTxt=(p,val)=>p?`à vista ${F(p.avista)}; cartão 12x de ${F(p.cartao)}`+((+val||0)>ORC.P.BOLETO_MIN?`; boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:" (boleto parcelado só acima de 50 mil)"):"—";
       h+=`<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${cN};margin:12px 0 4px">Venda conjugada — PE (PRF) + PI (interno) · uso interno</div><table style="width:100%;border-collapse:collapse">
         ${linha("Opção A — divisão do PI (advogado / franqueado)",esc(r.div))}${linha("Investimento fixo do PI (sistema)",F(r.pi))}${linha("&nbsp;&nbsp;↳ parte do advogado ("+Math.round(r.pa*100)+"%)",F(r.adv))}${linha("&nbsp;&nbsp;↳ parte do franqueado ("+Math.round(r.pf*100)+"%)",F(r.franq))}
-        ${linha("Opção B — dívida total (RFB + PGFN + estadual + municipal)",F(r.sugBase))}${linha("&nbsp;&nbsp;↳ PRF sugerido pelas faixas (5% · 4% · 3% · 2%)",F(r.sugValor))}${r.sugPag?linha("&nbsp;&nbsp;↳ parcelamento (regra do motor)",esc(pagTxt(r.sugPag))):""}
-        ${r.prfTotal!=null?linha("&nbsp;&nbsp;↳ PRF informado pelo assessor",F(r.prfTotal))+linha("&nbsp;&nbsp;↳ parcelamento do informado",esc(pagTxt(r.prfPag))):""}</table>`;}}
+        ${linha("Opção B — dívida total (RFB + PGFN + estadual + municipal)",F(r.sugBase))}${linha("&nbsp;&nbsp;↳ PRF sugerido pelas faixas (5% · 4% · 3% · 2%)",F(r.sugValor))}${r.sugPag?linha("&nbsp;&nbsp;↳ parcelamento (regra do motor)",esc(pagTxt(r.sugPag,r.sugValor))):""}
+        ${r.prfTotal!=null?linha("&nbsp;&nbsp;↳ PRF informado pelo assessor",F(r.prfTotal))+linha("&nbsp;&nbsp;↳ parcelamento do informado",esc(pagTxt(r.prfPag,r.prfTotal))):""}</table>`;}}
   }catch(e){h=`<div style="font-size:12px;color:${paraWord?"#C0392B":"var(--red)"}">Não consegui montar a visualização: ${esc(e.message)}</div>`;}
   E._lev=guarda;
   return h;}
@@ -5033,9 +5039,10 @@ function levAplicaAjustes(o){
     b.valor=ORC.r2(+a.valor);
     if(b.pag)b.pag=ORC.pag(b.valor);
     if(b.met1!=null){b.met1=Math.ceil(b.valor*100/2)/100;b.met2=ORC.r2(b.valor-b.met1);}
-    if(b.soBoleto!=null)b.soBoleto=ORC.r2(b.valor*ORC.P.SO_BOLETO/ORC.P.SO_AVISTA/6);});
+    if(b.soCartao!=null)b.soCartao=ORC.r2(b.valor*ORC.P.SO_CARTAO/ORC.P.SO_AVISTA/12);});
   const fixos=o.blocos.filter(b=>b.pag&&b.alerta!=="vermelho"&&!b.exito&&b.chave!=="soex");
   o.totalFixo=ORC.r2(fixos.reduce((s,b)=>s+b.valor,0));
+  o.comBoleto=o.totalFixo>ORC.P.BOLETO_MIN;
   return o;}
 function levAjAbrir(chave){E._levAjAberto=chave;levDesenhaPre();}
 async function levAjSalvar(chave){
@@ -5120,7 +5127,7 @@ function levConjHTML(){
   const franq=/franqueado/i.test((E.atual||{}).operacao||"");
   let corpo="";
   if(on){const r=levConjResumo();
-    const pagTxt=p=>p?`à vista ${F(p.avista)} · cartão 12x de ${F(p.cartao)} · boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:"—";
+    const pagTxt=(p,val)=>p?`à vista ${F(p.avista)} · cartão 12x de ${F(p.cartao)}`+((+val||0)>ORC.P.BOLETO_MIN?` · boleto 3x de ${F(p.b3)} ou 6x de ${F(p.b6)}`:" · boleto parcelado só acima de 50 mil"):"—";
     corpo=`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px">
       <div><div style="font-size:12px;font-weight:700;margin-bottom:3px">Divisão do PI (advogado / franqueado)</div>
         <select class="fsel" style="margin:0;width:100%" onchange="levTxt('conj_div',this.value);levDesenhaPre()">${Object.keys(ORC.P.CONJ_DIVISOES).map(k=>`<option ${k===r.div?"selected":""}>${k}</option>`).join("")}</select>
@@ -5133,8 +5140,8 @@ function levConjHTML(){
         <div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--roxo)">Opção B — PRF (2% a 5% da dívida total)</div>
         <div style="font-size:12px;line-height:1.7">Dívida total (RFB + PGFN + estadual + municipal): <b style="font-family:'DM Mono'">${r.sugBase>0?F(r.sugBase):"—"}</b><br>
           Sugerido pelas faixas (5% até 100 mil · 4% até 500 mil · 3% até 1 milhão · 2% acima): <b style="font-family:'DM Mono'">${r.sugValor>0?F(r.sugValor):"—"}</b><br>
-          <span style="font-size:11px;color:var(--gray)">${pagTxt(r.sugPag)}</span>
-          ${r.prfTotal!=null?`<br>Informado no PRF: <b style="font-family:'DM Mono'">${F(r.prfTotal)}</b> <span style="font-size:11px;color:var(--gray)">(${pagTxt(r.prfPag)})</span>`:""}</div>
+          <span style="font-size:11px;color:var(--gray)">${pagTxt(r.sugPag,r.sugValor)}</span>
+          ${r.prfTotal!=null?`<br>Informado no PRF: <b style="font-family:'DM Mono'">${F(r.prfTotal)}</b> <span style="font-size:11px;color:var(--gray)">(${pagTxt(r.prfPag,r.prfTotal)})</span>`:""}</div>
         ${r.sugValor>0?`<button class="btn bts btsm" style="margin-top:6px" onclick="levConjUsarSugestao()">Usar ${F(r.sugValor)} como valor total do PRF</button>`:""}</div></div>
       <div style="font-size:10.5px;color:var(--gray);margin-top:6px">🔒 Essas contas ficam só no <b>Levantamento Interno</b> (Word para a head e 📋 Dados). Não entram no parecer do cliente nem no texto enviado à IA.</div>`;}
   return `<div class="painel" style="border-left:4px solid ${on?"var(--dani)":"var(--border)"};margin:4px 0 12px;${franq&&!on?"background:#F3F9FC":""}">
@@ -5226,10 +5233,10 @@ function levDesenhaPre(){
       else{
         if(b.msg)corpo+=`<div style="font-size:12px;margin-top:5px;padding:7px 10px;border-radius:8px;background:var(--amber-lt);color:#7F6000">${b.msg}</div>`;
         if(b.chave==="soex")corpo+=`<div style="font-size:20px;font-family:'DM Mono',monospace;margin-top:6px">${F(b.valor)} <span style="font-size:11px;color:var(--gray);font-family:'DM Sans',sans-serif">à vista no êxito</span></div>
-          <div style="font-size:12px;color:var(--gray)">ou no boleto: <b>6x de ${F(b.soBoleto)}</b> · sem honorário fixo e sem entrada</div>`;
+          <div style="font-size:12px;color:var(--gray)">ou no cartão de crédito: <b>até 12x de ${F(b.soCartao)}</b> · sem honorário fixo e sem entrada</div>`;
         else if(b.exito)corpo+=`<div style="font-size:20px;font-family:'DM Mono',monospace;margin-top:6px">${F(b.valor)} <span style="font-size:11px;color:var(--gray);font-family:'DM Sans',sans-serif">estimativa — cobrado no êxito</span></div>`;
         else{corpo+=`<div style="font-size:20px;font-family:'DM Mono',monospace;margin-top:6px">${F(b.valor)} <span style="font-size:11px;color:var(--gray);font-family:'DM Sans',sans-serif">à vista${b.chave==="gar"?" (entrada)":""}</span></div>
-          <div style="font-size:12px;color:var(--gray);line-height:1.7">cartão: <b>12x de ${F(b.pag.cartao)}</b> · boleto: <b>3x de ${F(b.pag.b3)}</b> sem acréscimo ou <b>6x de ${F(b.pag.b6)}</b></div>`;
+          <div style="font-size:12px;color:var(--gray);line-height:1.7">cartão: <b>12x de ${F(b.pag.cartao)}</b>${o.comBoleto?` · boleto: <b>3x de ${F(b.pag.b3)}</b> sem acréscimo ou <b>6x de ${F(b.pag.b6)}</b>`:""}</div>`;
           if(b.mensal!=null)corpo+=`<div style="font-size:12px;color:var(--gray)">mensal: <b>${F(b.mensal)}</b>${b.meses?" por "+b.meses+" meses":" + êxito de 20% sobre o que for extinto"}</div>`;}
         if(b.mem.length)corpo+=`<details style="margin-top:7px"><summary style="font-size:11px;color:var(--navy);cursor:pointer;font-weight:700">memória de cálculo</summary><table style="font-size:11.5px;margin-top:4px;width:100%;border-collapse:collapse">${b.mem.map(x2=>`<tr><td style="color:var(--gray);padding:2px 10px 2px 0;border-bottom:1px dashed var(--border)">${x2[0]}</td><td style="text-align:right;font-family:'DM Mono',monospace;border-bottom:1px dashed var(--border)">${x2[1]}</td></tr>`).join("")}</table></details>`;}
       if(b.ajuste)corpo+=`<div style="font-size:11.5px;background:#EDE9FE;color:#7C3AED;border-radius:8px;padding:6px 10px;margin-top:6px">✏ Valor ajustado por <b>${esc(b.ajuste.por)}</b> — sugerido pelo sistema: <b style="font-family:'DM Mono',monospace">${F(b.ajuste.de)}</b><br><span style="font-size:11px">motivo: ${esc(b.ajuste.motivo)}</span></div>`;
@@ -5248,7 +5255,8 @@ function levDesenhaPre(){
       return `<div class="painel" style="border-left:4px solid ${corB};margin-bottom:9px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
           <b style="font-size:13.5px">${b.nome}</b><span style="display:flex;gap:4px;flex-wrap:wrap">${tagAj}<span class="tag ${pill[0]}">${pill[1]}</span></span></div>${corpo}</div>`;}).join("");
-    tot=`<div class="painel" style="background:linear-gradient(135deg,var(--dani),var(--navy));color:white;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+    tot=(o.comBoleto||L.sel.includes("soex")&&L.sel.length===1?"":`<div style="font-size:11.5px;color:var(--gray);background:var(--gray-lt);border-radius:8px;padding:7px 11px;margin-bottom:8px">💳 Honorários fixos até R$ 50.000,00: pagamento à vista ou no cartão em 12x — o boleto parcelado só entra acima disso.</div>`)
+      +`<div class="painel" style="background:linear-gradient(135deg,var(--dani),var(--navy));color:white;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <div><div style="font-size:9.5px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Investimento fixo à vista</div>
         <div style="font-size:18px;font-family:'DM Mono',monospace">${o.totalFixo>0?F(o.totalFixo):"—"}</div></div>
       <div><div style="font-size:9.5px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Êxito estimado</div>
@@ -5273,11 +5281,11 @@ function levTextoProposta(){
   o.blocos.forEach(b=>{
     if(b.alerta==="vermelho")return;
     const nome=(b.chave==="laudo"&&b.nome==="Laudo CAPAG")?"Laudo de capacidade de pagamento":b.nome;
-    if(b.chave==="soex")Ls.push(`Honorários somente no êxito: ${F(b.valor)} à vista; ou 6x de ${F(b.soBoleto)} no boleto`);
-    else if(b.chave==="gar")Ls.push(`${nome}: entrada de ${ORC.pagTxt(b.pag)}; mensal de ${F(b.mensal)} por ${b.meses} meses`);
+    if(b.chave==="soex")Ls.push(`Honorários somente no êxito: ${F(b.valor)} à vista; ou até 12x de ${F(b.soCartao)} no cartão de crédito`);
+    else if(b.chave==="gar")Ls.push(`${nome}: entrada de ${ORC.pagTxt(b.pag,o.comBoleto)}; mensal de ${F(b.mensal)} por ${b.meses} meses`);
     else if(b.chave==="presc")Ls.push(`${nome}: entrada de ${F(b.valor)}; mensal de ${F(b.mensal)}; êxito de 20% sobre o que for extinto`);
     else if(b.exito)Ls.push(`${nome}: honorários no êxito (${b.chave==="cred"?"30% sobre os créditos recuperados":"10% da redução da entrada"})`);
-    else Ls.push(`${nome}: ${ORC.pagTxt(b.pag)}`);});
+    else Ls.push(`${nome}: ${ORC.pagTxt(b.pag,o.comBoleto)}`);});
   if(!L.sel.includes("soex"))Ls.push("Êxito: "+ORC.pctTx(ORC.pctExito(L.v))+"% sobre o desconto obtido");
   if(levPrfOn())Ls.push(levPrfLinha());
   return Ls.join("\n");}
