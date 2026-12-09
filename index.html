@@ -4733,6 +4733,13 @@ const DOCX={
     const nomes={white:"FFFFFF",black:"000000",red:"C0392B",green:"1E8449",gray:"607D8B",grey:"607D8B"};return nomes[v.toLowerCase()]||null;},
   tam(v){v=String(v||"").trim();let m=v.match(/^([\d.]+)\s*pt$/i);if(m)return Math.round(+m[1]*2);
     m=v.match(/^([\d.]+)\s*px$/i);if(m)return Math.round(+m[1]*1.5);return null;},
+  // alinhamento: justify declarado vale até dentro de célula (a IA monta as
+  // caixas do documento com tabelas — versão comercial, 09/12/2026)
+  jc:(al,emTab)=>al==="center"?"center":al==="right"?"right":al==="justify"?"both":emTab?"left":"both",
+  larg(v,total){v=String(v||"").trim();const teto=Math.round(total*.9);
+    let m=v.match(/^([\d.]+)\s*pt$/i);if(m)return Math.min(Math.round(+m[1]*20),teto);
+    m=v.match(/^([\d.]+)\s*px$/i);if(m)return Math.min(Math.round(+m[1]*15),teto);
+    m=v.match(/^([\d.]+)\s*%$/);if(m)return Math.min(Math.round(total*+m[1]/100),teto);return null;},
   st(el){const s={};const t=(el.getAttribute&&el.getAttribute("style"))||"";
     t.split(";").forEach(p=>{const i=p.indexOf(":");if(i<0)return;s[p.slice(0,i).trim().toLowerCase()]=p.slice(i+1).trim();});return s;},
   herda(ctx,el){const s=DOCX.st(el),n=Object.assign({},ctx);const tag=el.tagName.toLowerCase();
@@ -4741,6 +4748,7 @@ const DOCX={
     const c=DOCX.cor(s.color);if(c)n.cor=c;const z=DOCX.tam(s["font-size"]);if(z)n.sz=z;
     if(/uppercase/i.test(s["text-transform"]||""))n.caps=true;
     if(/'DM Mono'|Consolas|monospace/i.test(s["font-family"]||""))n.mono=true;
+    const ta=(s["text-align"]||"").toLowerCase();if(ta)n.al=ta;
     return n;},
   run(txt,c){if(!txt)return "";const pr=[];
     if(c.mono)pr.push('<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>');
@@ -4765,17 +4773,18 @@ const DOCX={
     el.childNodes.forEach(ch=>DOCX.inl(ch,c,runs));
     const corpo=runs.join("");if(!corpo.replace(/<w:r><w:br\/><\/w:r>/g,"").trim()&&!emTabela)return "";
     // ordem dos filhos de pPr segue o esquema do Word: pBdr, shd, spacing, jc
-    const pr=[];const al=(s["text-align"]||"").toLowerCase();
+    const pr=[];const al=((s["text-align"]||"").toLowerCase())||c.al||"";
     const bl=(s["border-left"]||"");const mb=bl.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);if(mb){const cb=DOCX.cor(mb[0]);if(cb)pr.push(`<w:pBdr><w:left w:val="single" w:sz="24" w:space="6" w:color="${cb}"/></w:pBdr>`);}
     const fundo=DOCX.cor(s["background-color"]||(s.background||"").split(" ")[0]);if(fundo&&fundo!=="FFFFFF")pr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`);
     const esp=/^h[1-6]$/.test(tag)?'<w:spacing w:before="200" w:after="80"/>':emTabela?'<w:spacing w:before="20" w:after="20"/>':'<w:spacing w:before="0" w:after="120"/>';pr.push(esp);
-    // corpo SEMPRE justificado (pedido da Bruna, 08/12/2026) — só centro/direita
-    // e células de tabela mantêm alinhamento próprio
-    pr.push(`<w:jc w:val="${al==="center"?"center":al==="right"?"right":emTabela?"left":"both"}"/>`);
+    // corpo SEMPRE justificado (pedido da Bruna, 08/12/2026) — centro/direita
+    // mantêm o próprio; célula de tabela fica à esquerda, SALVO justify
+    // declarado (as caixas da versão comercial são tabelas — 09/12/2026)
+    pr.push(`<w:jc w:val="${DOCX.jc(al,emTabela)}"/>`);
     return `<w:p><w:pPr>${pr.join("")}</w:pPr>${corpo}</w:p>`;},
   blocos(el,ctx,out,emTabela){
     [...el.childNodes].forEach(ch=>{
-      if(ch.nodeType===3){if(ch.textContent.trim())out.push(`<w:p><w:pPr>${emTabela?'<w:spacing w:before="20" w:after="20"/><w:jc w:val="left"/>':'<w:spacing w:before="0" w:after="120"/><w:jc w:val="both"/>'}</w:pPr>${DOCX.run(ch.textContent.replace(/\s+/g," "),ctx)}</w:p>`);return;}
+      if(ch.nodeType===3){if(ch.textContent.trim())out.push(`<w:p><w:pPr>${emTabela?'<w:spacing w:before="20" w:after="20"/>':'<w:spacing w:before="0" w:after="120"/>'}<w:jc w:val="${DOCX.jc(ctx.al,emTabela)}"/></w:pPr>${DOCX.run(ch.textContent.replace(/\s+/g," "),ctx)}</w:p>`);return;}
       if(ch.nodeType!==1)return;const tag=ch.tagName.toLowerCase();
       if(["script","style","img","svg"].includes(tag))return;
       if(tag==="table"){out.push(DOCX.tabela(ch,ctx));return;}
@@ -4783,21 +4792,32 @@ const DOCX={
       if(tag==="ul"||tag==="ol"){let n=0;[...ch.children].forEach(li=>{n++;if(DOCX.temBloco(li))DOCX.blocos(li,DOCX.herda(ctx,li),out,emTabela);else out.push(DOCX.par(li,ctx,emTabela,(tag==="ol"?n+". ":"• ")));});return;}
       if(DOCX.ehBloco(ch)){if(DOCX.temBloco(ch))DOCX.blocos(ch,DOCX.herda(ctx,ch),out,emTabela);else{const p=DOCX.par(ch,ctx,emTabela);if(p)out.push(p);}return;}
       // inline solto no meio de blocos (span, b, a…): vira parágrafo próprio
-      const runs=[];DOCX.inl(ch,ctx,runs);const corpo=runs.join("");if(corpo.trim())out.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="${emTabela?"left":"both"}"/></w:pPr>${corpo}</w:p>`);});},
+      const runs=[];DOCX.inl(ch,ctx,runs);const corpo=runs.join("");if(corpo.trim())out.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="120"/><w:jc w:val="${DOCX.jc(ctx.al,emTabela)}"/></w:pPr>${corpo}</w:p>`);});},
   tabela(tb,ctx){
     const linhas=[...tb.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")];
     if(!linhas.length)return "";
     const sT=DOCX.st(tb);const borda=/collapse/i.test(sT["border-collapse"]||"")&&[...tb.querySelectorAll("td,th")].some(c=>/border/i.test(c.getAttribute("style")||""));
     let nCols=0;linhas.forEach(tr=>{let n=0;[...tr.children].forEach(c=>{n+=+(c.getAttribute("colspan")||1);});nCols=Math.max(nCols,n);});
-    const larg=Math.floor(9000/Math.max(nCols,1));
-    const grid=`<w:tblGrid>${Array.from({length:nCols},()=>`<w:gridCol w:w="${larg}"/>`).join("")}</w:tblGrid>`;
+    // largura declarada na célula (pt/px/%) vale — sem isso o quadradinho "3"
+    // de 24pt da versão comercial virava barra de meia página (09/12/2026);
+    // colunas sem largura dividem o que sobrar
+    const TOTAL=9638;const colW=Array(Math.max(nCols,1)).fill(null);
+    linhas.forEach(tr=>{let i=0;[...tr.children].forEach(c=>{const sp=+(c.getAttribute("colspan")||1);
+      if(sp===1){const w=DOCX.larg(DOCX.st(c).width,TOTAL);if(w&&(!colW[i]||w>colW[i]))colW[i]=w;}i+=sp;});});
+    const nLivres=colW.filter(w=>w==null).length;
+    const sobra=Math.max(TOTAL-colW.reduce((a,b)=>a+(b||0),0),600*Math.max(nLivres,1));
+    const padLivre=Math.floor(sobra/Math.max(nLivres,1));
+    const cols=colW.map(w=>w==null?padLivre:w);
+    const grid=`<w:tblGrid>${cols.map(w=>`<w:gridCol w:w="${w}"/>`).join("")}</w:tblGrid>`;
     const bordas=borda?'<w:tblBorders><w:insideH w:val="dashed" w:sz="4" w:color="CBE0EA"/></w:tblBorders>':'<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
     const rows=linhas.map(tr=>{
       const cels=[...tr.children].filter(c=>/^(td|th)$/i.test(c.tagName));
+      let ci=0;
       const tcs=cels.map(td=>{
         const s=DOCX.st(td),span=+(td.getAttribute("colspan")||1);const c=DOCX.herda(ctx,td);
+        const wCel=cols.slice(ci,ci+span).reduce((a,b)=>a+(b||0),0)||padLivre;ci+=span;
         // ordem em tcPr: tcW, gridSpan, tcBorders, shd, tcMar, vAlign
-        const pr=[`<w:tcW w:w="${larg*span}" w:type="dxa"/>`];if(span>1)pr.push(`<w:gridSpan w:val="${span}"/>`);
+        const pr=[`<w:tcW w:w="${wCel}" w:type="dxa"/>`];if(span>1)pr.push(`<w:gridSpan w:val="${span}"/>`);
         const bl=(s["border-left"]||"");const mb=bl.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);const bt=(s["border-top"]||"");const mt=bt.match(/#[0-9a-f]{3,6}|rgb\([^)]*\)/i);
         if(mb||mt){const cb=mb?DOCX.cor(mb[0]):null,ct=mt?DOCX.cor(mt[0]):null;pr.push(`<w:tcBorders>${ct?`<w:top w:val="single" w:sz="24" w:color="${ct}"/>`:""}${cb?`<w:left w:val="single" w:sz="24" w:color="${cb}"/>`:""}</w:tcBorders>`);}
         const fundo=DOCX.cor(s["background-color"]||(s.background||"").split(" ")[0]);if(fundo)pr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>`);
