@@ -4058,8 +4058,12 @@ function levFichaDef(v){
      {id:"exec_fed",tipo:"int",r:"Nº de execuções fiscais federais",o:"PJe / sistemas dos tribunais"},
      {id:"exec_est",tipo:"int",r:"Nº de execuções estaduais",o:"e-SAJ / Projudi"},
      {id:"exec_mun",tipo:"int",r:"Nº de execuções municipais",o:"Sistema do município"},
-     {id:"x_processos",tipo:"txt",r:v==="COM"?"Relatório processo a processo (número, exequente, advogado habilitado?, ativo/suspenso, bloqueios, data do despacho de citação)":"Relatório processo a processo (número, exequente, advogado habilitado?, ativo/suspenso, bloqueios)",o:"Consulta processual",so:levTemExec},
-     {id:"x_suspensos",tipo:"txt",r:v==="COM"?"Suspensos: fundamento (art. 40 da LEF, desde quando, projeção de prescrição intercorrente — manual) ou parcelamento":"Suspensos: fundamento (art. 40 da LEF, desde quando) ou parcelamento",o:"Análise manual obrigatória",so:levTemExec}]
+     // Ygor e Madu (09/12/2026): os 2 textões viraram UM bloquinho por processo
+     // (número, exequente, adv habilitado, ativo/suspenso, bloqueios, citação;
+     // fundamento só quando marcar SUSPENSO)
+     {id:"execs",tipo:"exe",r:"Execuções — processo a processo",o:"Consulta processual — um bloquinho por processo; marque SUSPENSO para abrir o campo do fundamento"+(v==="COM"?" (inclua a projeção de prescrição intercorrente — manual)":""),so:levTemExec},
+     {id:"x_processos",tipo:"txt",r:"Relatório antigo em texto (só fichas antigas — migre para os bloquinhos acima)",o:"Campo antigo",opc:true,so:()=>levTemExec()&&!!String(E._lev.x.x_processos||"").trim()},
+     {id:"x_suspensos",tipo:"txt",r:"Suspensos — texto antigo (só fichas antigas)",o:"Campo antigo",opc:true,so:()=>levTemExec()&&!!String(E._lev.x.x_suspensos||"").trim()}]
      .concat(v==="COM"?[{id:"x_auditoria",tipo:"txt",r:"Auditoria do débito — análise prescricional (inscrições com tese de extinção e valor envolvido)",o:"Data de constituição × despacho de citação",so:levTemExec}]:[])},
    {t:"4 · Estratégia jurídica",itens:[
      {id:"entrada_com",tipo:"num",r:"Cenário intermediário (com a Villela): entrada na melhor negociação de hoje",o:"Levantamento"},
@@ -4102,6 +4106,14 @@ function levPendentes(){
   // linhas em 09/12/2026): vale uma linha preenchida OU os campos da ficha antiga
   if(!((E._lev.l.rfb_sim_lin||[]).some(r=>r.v!=null)||E._lev.v.rfb_sim_parcela!=null))
     pendFicha.push({id:"rfb_sim_lin",r:"Parcelamento simulado na Receita (ao menos uma linha)",tipo:"fut"});
+  // execuções: bloquinho por processo obrigatório quando há execução (Ygor/Madu,
+  // 09/12/2026); ficha antiga com o textão preenchido não cobra de novo
+  if(levTemExec()){
+    const exs=(E._lev.l.execs||[]).filter(r=>String(r.n||"").trim()||String(r.ex||"").trim());
+    if(!exs.length&&!String(E._lev.x.x_processos||"").trim())
+      pendFicha.push({id:"execs",r:"Execuções — processo a processo (ao menos um bloquinho)",tipo:"exe"});
+    if(exs.some(r=>r.st==="SUSPENSO"&&!String(r.susp||"").trim()))
+      pendFicha.push({id:"execs",r:"Execução marcada SUSPENSO sem o fundamento da suspensão",tipo:"exe"});}
   // cadastro vazio também é pendência (Bruna, 07/12/2026) — preenche no topo da ficha
   return pendFicha.concat(levCadFaltas().map(f=>({id:"cad_"+f.k,r:"Cadastro: "+f.r,tipo:"cad"})));}
 function levFaltas(){return E._lev?levPendentes().length:999;}
@@ -4281,6 +4293,11 @@ function levFutSet(g,i,c,v,el){const row=E._lev.l[g][i];
   levSalvaAgenda();levResumoCard();}
 function levFutAdd(g){E._lev.l[g].push({t:"",n:"",v:null});if(LEV_LIN_MOTOR.includes(g))E._lev.v[g]=E._lev.l[g];levSalvaAgenda();levDesenhaFicha();}
 function levFutDel(g,i){E._lev.l[g].splice(i,1);if(LEV_LIN_MOTOR.includes(g))E._lev.v[g]=E._lev.l[g];levSalvaAgenda();levDesenhaFicha();}
+// execuções processo a processo (Ygor/Madu, 09/12/2026)
+const levExeNovo=()=>({n:"",ex:"",adv:"",st:"",cit:"",blq:"",susp:""});
+function levExeSet(i,c,v){const r=E._lev.l.execs[i];if(!r)return;r[c]=v;levSalvaAgenda();if(c==="st")levDesenhaFicha();}
+function levExeAdd(){(E._lev.l.execs=E._lev.l.execs||[]).push(levExeNovo());levSalvaAgenda();levDesenhaFicha();}
+function levExeDel(i){E._lev.l.execs.splice(i,1);levSalvaAgenda();levDesenhaFicha();}
 function levChips(){
   const l=ORC.CALC.laudo(E._lev.v);
   const el1=ge("lev-chip-rfb");if(el1)el1.innerHTML=`Total Receita Federal (soma automática): <b style="color:var(--navy);font-family:'DM Mono',monospace">${ORC.fmt(levTotalRFB())}</b>`;
@@ -4395,6 +4412,23 @@ function levDesenhaFicha(){
             <button type="button" class="btn btr btsm" style="padding:5px 8px" onclick="levCdaDel(${i})">×</button></div>`).join("")}
           ${rows.length?"":`<div style="font-size:11px;color:var(--gray);margin:2px 0 5px">Nenhuma CDA lançada — opcional; se lançar, o parecer lista uma a uma e soma por situação (prescritas, protestadas…).</div>`}
           <button type="button" class="btn bts btsm" onclick="levCdaAdd()">+ adicionar CDA</button>
+          <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Onde achar: ${esc(c.o)}</div></div>`;}
+      if(c.tipo==="exe"){if(!E._lev.l[c.id]||!E._lev.l[c.id].length)E._lev.l[c.id]=[levExeNovo()];
+        const rows=E._lev.l[c.id];
+        const rotX=t2=>`<div style="font-size:9px;font-weight:700;text-transform:uppercase;color:var(--gray);margin-bottom:2px">${t2}</div>`;
+        return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${rot(c)}</div>
+          ${rows.map((row,i)=>`<div style="border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:7px;background:white">
+            <div style="display:grid;grid-template-columns:minmax(185px,1.3fr) minmax(140px,1fr) 150px 30px;gap:7px;margin-bottom:6px">
+              <div>${rotX("Nº do processo")}<input class="fi" style="margin:0;font-family:'DM Mono';font-size:11px" placeholder="0000000-00.0000.0.00.0000" value="${esc(row.n||"")}" oninput="levExeSet(${i},'n',this.value)"></div>
+              <div>${rotX("Exequente")}<input class="fi" style="margin:0" placeholder="ex.: União / Estado / Município" value="${esc(row.ex||"")}" oninput="levExeSet(${i},'ex',this.value)"></div>
+              <div>${rotX("Despacho de citação")}<input type="date" class="fi" style="margin:0" value="${esc(row.cit||"")}" onchange="levExeSet(${i},'cit',this.value)"></div>
+              <button type="button" class="btn btr btsm" style="padding:5px 8px;align-self:end" onclick="levExeDel(${i})">×</button></div>
+            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+              <label style="display:flex;gap:6px;align-items:center;font-size:12px;cursor:pointer"><input type="checkbox" ${row.adv==="Sim"?"checked":""} onchange="levExeSet(${i},'adv',this.checked?'Sim':'')"> advogado habilitado</label>
+              <div style="display:flex;gap:5px">${["ATIVO","SUSPENSO"].map(s2=>`<button type="button" class="btn btsm ${row.st===s2?"btp":"bts"}" onclick="levExeSet(${i},'st','${s2}')">${s2==="SUSPENSO"?"⏸ ":""}${s2}</button>`).join("")}</div></div>
+            ${rotX("Bloqueios")}<input class="fi" style="margin:0${String(row.blq||"").trim()?"":";margin-bottom:0"}" placeholder="ex.: R$ 29.442,87 bloqueados em 09/2026 — ou &quot;sem bloqueios&quot;" value="${esc(row.blq||"")}" oninput="levExeSet(${i},'blq',this.value)">
+            ${row.st==="SUSPENSO"?`<div style="margin-top:6px">${rotX("Fundamento da suspensão")}<textarea class="fta" rows="2" placeholder="art. 40 da LEF desde quando${/COM/.test(E._lev.variante)?", projeção de prescrição intercorrente (manual)":""} ou parcelamento" oninput="levExeSet(${i},'susp',this.value)">${esc(row.susp||"")}</textarea></div>`:""}</div>`).join("")}
+          <button type="button" class="btn bts btsm" onclick="levExeAdd()">+ adicionar processo</button>
           <div style="font-size:10.5px;color:var(--gray);margin-top:3px">Onde achar: ${esc(c.o)}</div></div>`;}
       if(c.tipo==="fut"){if(!E._lev.l[c.id])E._lev.l[c.id]=c.seed?c.seed():LEV_FUT_SEED();
         if(LEV_LIN_MOTOR.includes(c.id))E._lev.v[c.id]=E._lev.l[c.id];   // o motor de precificação lê de v
@@ -4559,8 +4593,17 @@ function levParecerHTML(paraWord){
     ${h4("Execuções fiscais")}
     <table style="width:100%;border-collapse:collapse;font-size:12.5px">${li("Federais / Estaduais / Municipais",(v.exec_fed??"—")+" · "+(v.exec_est??"—")+" · "+(v.exec_mun??"—"))}</table>
     ${!levTemExec()&&v.exec_fed!=null&&v.exec_est!=null&&v.exec_mun!=null?`<p style="font-size:13px">Sem execuções fiscais em andamento.</p>`:`
-    ${h4("Relatório processo a processo")}${tx("x_processos")}
-    ${h4("Suspensos — fundamento"+(L.variante==="COM"?" e prescrição intercorrente":""))}${tx("x_suspensos")}
+    ${(()=>{const exs=(L.l.execs||[]).filter(r=>String(r.n||"").trim()||String(r.ex||"").trim());
+      if(!exs.length)return `${h4("Relatório processo a processo")}${tx("x_processos")}
+    ${h4("Suspensos — fundamento"+(L.variante==="COM"?" e prescrição intercorrente":""))}${tx("x_suspensos")}`;
+      let out2=h4("Relatório processo a processo")+exs.map(r=>`<div style="border-left:4px solid ${r.st==="SUSPENSO"?"#E8A33D":"#CBE0EA"};padding:6px 11px;margin:6px 0;background:#F7FBFD;border-radius:0 8px 8px 0;font-size:12.5px">
+        <b style="font-family:'DM Mono',Consolas,monospace">${esc(r.n||"—")}</b>${String(r.ex||"").trim()?" · exequente: "+esc(r.ex):""}<br>
+        ${r.st?`<b style="color:${r.st==="SUSPENSO"?"#8A6D3B":"#2E7D32"}">${r.st}</b> · `:""}advogado habilitado: ${r.adv==="Sim"?"sim":"não"}${(r.cit||"").trim()?" · despacho de citação: "+brData(r.cit):""}
+        ${String(r.blq||"").trim()?`<br>Bloqueios: ${esc(r.blq)}`:""}
+        ${r.st==="SUSPENSO"&&String(r.susp||"").trim()?`<br><b>Suspensão:</b> ${esc(r.susp)}`:""}</div>`).join("");
+      if(String(x.x_processos||"").trim())out2+=h4("Observações do relatório (texto anterior)")+tx("x_processos");
+      if(String(x.x_suspensos||"").trim())out2+=h4("Suspensos — texto anterior")+tx("x_suspensos");
+      return out2;})()}
     ${L.variante==="COM"?h4("Auditoria do débito — análise prescricional")+tx("x_auditoria"):""}`}
     ${h3("4. Estratégia jurídica")}
     ${(()=>{const s=levSim();if(!s||s.semPorte)return"";
@@ -4633,6 +4676,8 @@ function levDadosHTML(d,paraWord){
           if(rows.length)val=rows.map(r2=>`${esc(r2.mod||"—")} · ${F(r2.total)} · parcela ${F(r2.parcela)} · ${esc(r2.sit||"—")}${r2.sit==="Em atraso"?" ("+F(r2.atraso)+")":""}`).join("<br>");}
         else if(it.tipo==="fut"){const rows=(l[it.id]||[]).filter(r2=>r2.v!=null);
           if(rows.length)val=rows.map(r2=>`${esc(r2.t||"—")}: ${String(r2.n||"").trim()?esc(r2.n)+" de ":""}${F(r2.v)}`).join("<br>");}
+        else if(it.tipo==="exe"){const rows=(l[it.id]||[]).filter(r2=>String(r2.n||"").trim()||String(r2.ex||"").trim());
+          if(rows.length)val=rows.map(r2=>`<b>${esc(r2.n||"—")}</b>${String(r2.ex||"").trim()?" · "+esc(r2.ex):""} · ${r2.st||"—"} · adv habilitado: ${r2.adv==="Sim"?"sim":"não"}${(r2.cit||"").trim()?" · citação "+brData(r2.cit):""}${String(r2.blq||"").trim()?" · bloqueios: "+esc(r2.blq):""}${r2.st==="SUSPENSO"&&String(r2.susp||"").trim()?" · suspensão: "+esc(r2.susp):""}`).join("<br>");}
         else if(it.tipo==="reneg"){const rows=(l.reneg||[]).filter(r2=>r2.neg!=null&&r2.neg!==""&&(l.neg_pgfn||[])[+r2.neg]);
           if(rows.length)val=rows.map(r2=>`<b>${esc(levRenegRotNeg((l.neg_pgfn||[])[+r2.neg]))}</b> → ${esc(levRenegMoldes(r2))}`).join("<br>");}
         else if(it.tipo==="cda"){const rows=(l.cdas||[]).filter(r2=>String(r2.n||"").trim()||r2.v!=null);
