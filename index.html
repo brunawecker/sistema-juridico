@@ -9526,10 +9526,19 @@ function abrirReabrir(id,linha){
     <div class="bloco-t" style="margin-top:8px">Data de retorno</div><input type="date" class="fsel" id="rb-data" value="${hojeISO()}" style="width:100%">
     <button class="btn btp btw" style="margin-top:10px" onclick='fazerReabrir(${JSON.stringify(id)},${linha})'>&#128260; Reabrir caso</button>`);}
 async function fazerReabrir(id,linha){
+  const c=(E._casos||[]).find(x=>x.id_encerrado===id&&x.linha===linha)||{};
   try{await DB.reabrir({id_encerrado:id,linha:linha,check:ge("rb-check").value,
     proximo:ge("rb-data").value||hojeISO(),assessor:(ge("rb-ass")||{}).value||""});}
   catch(e){toast("Erro: "+e.message,"erro");return;}
-  toast("Caso reaberto!","ok");fecharModal2();fecharModal();telaCasos();}
+  toast("Caso reaberto!","ok");fecharModal2();E._cacheT=null;
+  // card de CASO aberto (verCaso zera E.atual) fecha; cartão de TAREFA em
+  // andamento, com relógio contando, NÃO é fechado (Bruna, 10/12/2026)
+  if(!E.atual)fecharModal();
+  // termina onde a pessoa está: na tela Casos Encerrados recarrega a tela; na
+  // ficha do cliente (Gestão de Clientes ou mini-aba 🔍) só atualiza a lista
+  // de tarefas da ficha — o caso reaberto já aparece entre as ativas
+  if(E.view==="enc"||!c.id_cliente||!ge("ct-"+c.id_cliente)){telaCasos();return;}
+  verTarefasCliente(c.id_cliente);}
 
 // =================================================== TELA: CLIENTES (completa)
 // ⬇️ planilha clientes × tarefas (heads) — mesmo recorte do relatório:
@@ -10762,7 +10771,7 @@ async function verTarefasCliente(id){
     r.encerradas.map(c=>`<div class="linha-item"><span style="cursor:pointer" onclick='verCaso(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128203; ${esc(c.operacao||"")} · ${esc(c.assessor||"")}${c.data_encerramento_dt?" · "+brData(c.data_encerramento_dt):""}
       ${c.nota_final?`<br><i style="color:var(--gray);font-size:11px">"${esc(c.nota_final)}"</i>`:""}</span>
       <span><span class="tag tm">${esc(c.motivo||"")}</span>
-      ${E.perfil.head_sim?` <button class="btn bts btsm" title="Reabrir" onclick='abrirReabrir(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128260;</button>`:""}</span></div>`).join("");}
+      ${E.perfil.head_sim?` <button class="btn bts btsm" title="Reabrir este caso — volta ao operacional ativo" onclick='abrirReabrir(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128260; Reabrir</button>`:""}</span></div>`).join("");}
   if(propsCli.length){
     // três estados BEM distintos (Bruna, 08/10/2026): 🤝 em tratativa agora ·
     // 🏆 fechada (virou contrato) · ✖ encerrada sem fechar (recusada/perdida)
