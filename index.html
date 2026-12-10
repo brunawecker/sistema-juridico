@@ -2049,9 +2049,13 @@ function alternarEscopo(){
   E._diarioAdv=E._soMinha?eu:"";
   E._prevHead=E._soMinha?eu:"todas";
   montarEscopo();
-  const v=E.view,mapa={painel:telaPainel,cli:telaClientes,diario:telaDiario,prev:telaPrevisao,
+  // fica na MESMA tela (caso Franqueados, 10/12/2026): acha a função de
+  // desenhar no próprio menu — o mapa fixo antigo não conhecia todas as telas
+  // e jogava de volta para a inicial
+  const v=E.view,it=(E._itens||[]).find(x=>x[0]===v);
+  const mapa={painel:telaPainel,cli:telaClientes,diario:telaDiario,prev:telaPrevisao,
     central:telaCentral,com:telaComercial,minhas:telaMinhas,prop:telaPropostas,cap:telaCapacidade};
-  (mapa[v]||telaPainel)();
+  (it?it[3]:(mapa[v]||telaPainel))();
 }
 function montarMenu(){
   const p=E.perfil, vend=/vendedor|comercial/i.test(p.cargo||"");
