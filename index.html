@@ -7384,6 +7384,10 @@ async function telaDiario(dia){
         `<div style="font-size:10px;color:var(--gray);margin-top:4px">Validada, a ficha extra entra sozinha no Placar do ciclo. Contador novo aprovado fica registrado na ficha do cliente ("contador parceiro").</div></div>`;}
     // 📨 solicitações de franqueados aguardando resposta (Portal do Franqueado)
     let solF=[];try{solF=(await DB.franqSolicListar()).filter(s=>["NOVA","EM_ANALISE","CONCLUIDA"].includes(s.status));}catch(e){}
+    // interruptor "minha carteira" (Bruna, 10/12/2026): vale também nos pedidos
+    // dos franqueados — só os com a MINHA advogada; os SEM advogada continuam
+    // aparecendo para todas (alguém precisa distribuir)
+    if(escHead())solF=solF.filter(s=>s.head===eu||!String(s.head||"").trim());
     if(solF.length){
       // parecer FEITO sem resposta = gargalo das heads; reunião a ≤2 dias grita
       const prontasF=solF.filter(s=>s.status==="CONCLUIDA"||/EM DIA/i.test(s.tarefa_status||""));
@@ -7391,7 +7395,7 @@ async function telaDiario(dia){
       const urgReun=s=>{if(!s.data_reuniao)return false;const d=new Date(s.data_reuniao+"T12:00:00"),h0=new Date();h0.setHours(12,0,0,0);return (d-h0)/86400000<=2;};
       const brR=s=>new Date(s.data_reuniao+"T12:00:00").toLocaleDateString("pt-BR");
       h+=`<div class="painel" style="background:#F0F7FB;border-color:#B9D8E1${prontasF.length?";border-left:4px solid var(--red)":""}">
-        <div class="bloco-t" style="color:var(--dani)">&#128233; Franqueados aguardando resposta no portal (${solF.length})</div>`+
+        <div class="bloco-t" style="color:var(--dani)">&#128233; Franqueados aguardando resposta no portal (${solF.length}) ${escHead()?'<span style="font-weight:400;font-size:10.5px;color:var(--gray)">— só os seus + sem advogada (interruptor “minha carteira”)</span>':""}</div>`+
         (prontasF.length?`<div style="font-size:12px;font-weight:700;color:var(--red);margin:2px 0 4px">&#9989; ${prontasF.length} com parecer PRONTO — só falta vocês enviarem:</div>`+
           prontasF.map(s=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(s.franqueado)}</b> · ${esc(s.empresa)}
             ${s.head?(s.head===eu?`<span class="tag tek">&#9878; adv: você</span>`:`<span class="tag tda">&#9878; adv: ${esc(s.head)}</span>`):""}
@@ -8896,6 +8900,10 @@ async function telaFranqueados(){
   let sols=[];try{sols=await DB.franqSolicListar();}catch(e){}
   let propsAll=[];try{propsAll=await DB.propostas();}catch(e){}
   E._solMap={};sols.forEach(s=>E._solMap[s.id]=s);
+  // interruptor "minha carteira" (Bruna, 10/12/2026): as solicitações do portal
+  // também respeitam — só as com a minha advogada (sem advogada = todas veem);
+  // o mapa acima fica COMPLETO para os botões de responder continuarem achando
+  if(escHead())sols=sols.filter(s=>s.head===E.perfil.nome_sistema||!String(s.head||"").trim());
   E._franqTelMap={};(fr||[]).forEach(x=>E._franqTelMap[x.id]=x.telefone||"");
   const eu=E.perfil.nome_sistema;
   let lista=(fr||[]).filter(x=>x.ativo!==false);
@@ -8959,7 +8967,7 @@ async function telaFranqueados(){
   const solAb=sols.filter(s=>["NOVA","EM_ANALISE"].includes(s.status));
   const solFech=sols.filter(s=>!["NOVA","EM_ANALISE"].includes(s.status));
   const solPainel=(solAb.length||solFech.length)?`<div class="painel"${solAb.length?' style="border-left:4px solid var(--navy)"':""}>
-    <div class="bloco-t">&#128233; Solicitações do portal — parecer/proposta (${solAb.length} aguardando)</div>
+    <div class="bloco-t">&#128233; Solicitações do portal — parecer/proposta (${solAb.length} aguardando) ${escHead()?'<span style="font-weight:400;font-size:10.5px;color:var(--gray)">— só as suas + sem advogada (interruptor “minha carteira”)</span>':""}</div>
     ${solAb.map(solHtml).join("")||'<div class="vazio">Nenhuma aguardando resposta.</div>'}
     ${solFech.length?`<details style="margin-top:6px"${solFech.some(s=>s.status==="FALTA_INFO")?" open":""}><summary style="cursor:pointer;font-size:11px;color:var(--gray)">finalizadas ou aguardando o franqueado (${solFech.length})${solFech.some(s=>s.status==="FALTA_INFO")?` · <b style="color:var(--amber)">✋ ${solFech.filter(s=>s.status==="FALTA_INFO").length} com a bola no franqueado</b>`:""}</summary>${solFech.map(solHtml).join("")}</details>`:""}</div>`:"";
   // 📊 levantamento de dados: TODOS os pedidos do portal, com data/quem/assessor
