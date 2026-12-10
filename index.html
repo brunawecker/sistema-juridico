@@ -6795,11 +6795,12 @@ ge("modal2").addEventListener("click",ev=>{if(ev.target!==ge("modal2"))return;
 document.addEventListener("keydown",ev=>{
   if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&!ev.altKey&&String(ev.key||"").toLowerCase()==="f"){
     const qb=ge("qc-btn");if(!E.perfil||!qb||qb.style.display==="none")return;
-    // cartão/janelinha aberto por cima: deixa o procurar do navegador agir nele
-    if(ge("modal").classList.contains("aberto")||ge("modal2").classList.contains("aberto"))return;
+    // janelinha (editar cadastro, nota...) aberta: deixa o procurar do navegador agir nela.
+    // Com CARTÃO de tarefa aberto, abre SIM — por cima do cartão (Bruna, 10/12/2026)
+    if(ge("modal2").classList.contains("aberto"))return;
     ev.preventDefault();qcAbrir();return;}
   if(ev.key==="Escape"){const p=ge("qc");
-    if(p&&p.classList.contains("aberto")&&!ge("modal").classList.contains("aberto")&&!ge("modal2").classList.contains("aberto"))qcFechar();}
+    if(p&&p.classList.contains("aberto")&&!ge("modal2").classList.contains("aberto"))qcFechar();}
 });
 
 // vitrine paginada das sugestões: 8 por página, navegação sem recarregar
@@ -12430,6 +12431,10 @@ function irParaCliente(id){E._cliFoco=id;telaClientes();}
 // (evita a mesma ficha em dois lugares com os mesmos ids).
 async function qcAbrir(forcar){
   const p=ge("qc");if(!p)return;
+  // com cartão de tarefa aberto, o painel entra POR CIMA dele (e abaixo da
+  // janelinha, para "Editar cadastro"/notas continuarem aparecendo); o cartão
+  // fica como está, relógio contando — Esc fecha só o painel
+  p.style.zIndex=ge("modal").classList.contains("aberto")?"250":"";
   p.classList.add("aberto");
   const q=ge("qc-q");if(q){q.focus();if(q.value)q.select();}
   const velho=!E._qcAt||(Date.now()-E._qcAt)>120000||!(E._clsTodos||[]).length;
