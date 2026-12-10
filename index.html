@@ -427,6 +427,12 @@ function tempoPlanoDe(assessor,op){
 // 📋 Checklists de levantamento (Bruna, 23/11/2026, sql/158) — espelham os
 // PDFs oficiais. "COM"/"SEM" = cliente com/sem contrato ativo.
 const CHECKLIST_OPS={"Parecer de Novo Cliente":"COM","Proposta Comercial - Parecer Tributário":"COM","Levantamento - sem proposta":"COM","Proposta para franqueado":"SEM"};
+// ⏸ FICHA/PARECER SUSPENSOS até janeiro/2027 (Bruna, 10/12/2026): o parecer
+// pelo sistema estava demandando atualização demais — fica só a PRECIFICAÇÃO
+// (produtos → campos), com o checklist em modo consulta e os modelos Word/PDF.
+// NADA foi apagado: fichas, pareceres e VCs antigos seguem no banco e
+// baixáveis. Para religar tudo em janeiro: LEV_SUSPENSO=false.
+const LEV_SUSPENSO=true;
 // 💡 quando usar cada atividade (regras da Bruna, 23/11/2026)
 const QUANDO_USAR={"Parecer de Novo Cliente":"quando o cliente entra SÓ com PRF","Proposta Comercial - Parecer Tributário":"revenda de base, ou cliente que entra com contrato que NÃO seja PRF","Levantamento - sem proposta":"levantamento da situação sem valor (ex.: venda conjugada)","Proposta para franqueado":"pedido pelo portal do franqueado — ou lançado aqui quando o franqueado ainda não tem acesso ao sistema"};
 function chkItens(op){
@@ -3715,6 +3721,18 @@ async function chkObsSalvar(id){
 // caixinhas completo continua passando (legadoOk)
 function chkConfirmaConclusao(t,depois){
   if(!CHECKLIST_OPS[t.operacao])return true;
+  // ⏸ suspensão (10/12/2026): sem trava de ficha/checklist — a única exigência
+  // que fica é a PRECIFICAÇÃO feita nas tarefas de proposta (produto marcado e
+  // nenhum bloco vermelho); "Levantamento - sem proposta" conclui livre
+  if(LEV_SUSPENSO){
+    if(/sem proposta/i.test(t.operacao||""))return true;
+    if(!E._lev||E._lev.tarefa!==t.id_tarefa){
+      toast("💰 A precificação ainda está carregando — aguarde um instante e tente de novo.","erro");return false;}
+    if(levPrfOn()&&!E._lev.sel.length)return true;
+    if(!E._lev.sel.length){toast("Marque os produtos e faça a precificação (💰 no card) antes de concluir.","erro");return false;}
+    const verm=levAplicaAjustes(ORC.orcar(E._lev.sel,E._lev.v)).blocos.filter(b=>b.alerta==="vermelho");
+    if(verm.length){toast("A precificação tem "+verm.length+" produto(s) em vermelho ("+verm.map(b=>b.nome).join(", ")+") — corrija antes de concluir.","erro");return false;}
+    return true;}
   if(!E._lev||E._lev.tarefa!==t.id_tarefa){
     toast("📝 O levantamento ainda está carregando — aguarde um instante e tente de novo.","erro");return false;}
   if(E._lev.legadoOk)return true;
@@ -3762,6 +3780,7 @@ function chkVigiaTick(){
 }
 function chkVigiaInicia(t){
   chkVigiaPara();
+  if(LEV_SUSPENSO)return;
   if(!CHECKLIST_OPS[t.operacao]||levFechada(t))return;
   E._chkUlt=Date.now();E._chkVigiaTarefa=t.id_tarefa;
   E._chkVigia=setInterval(chkVigiaTick,30000);
@@ -4144,6 +4163,21 @@ function levPendentes(){
 function levFaltas(){return E._lev?levPendentes().length:999;}
 function levBoxHTML(t){
   const v=levVarianteDe(t)||CHECKLIST_OPS[t.operacao];
+  if(LEV_SUSPENSO){
+    const its=chkItens(t.operacao);let ult="",lis="";
+    its.forEach(it=>{if(it.sec!==ult){ult=it.sec;lis+=`<div style="font-weight:700;color:var(--navy);margin:7px 0 2px">${esc(it.sec)}</div>`;}
+      lis+=`<div style="margin:2px 0 2px 10px;color:var(--text)">• ${esc(it.txt)}</div>`;});
+    return `<div class="bloco"><div class="bloco-t">&#128176; Precificação <span id="lev-cont" style="color:var(--gray);font-weight:normal"></span></div>
+      <div style="font-size:11.5px;background:var(--amber-lt);color:#7F6000;border-radius:8px;padding:7px 10px;margin-bottom:7px">⏸ O parecer pelo sistema está <b>pausado até janeiro</b> — faça o levantamento no modelo Word (abaixo) e use a precificação normalmente. Tudo que já foi preenchido/gerado continua guardado.</div>
+      <div id="lev-modelo" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:11.5px">
+        <span>&#128229; <b>Modelo do levantamento</b> (${levVarianteRot(v)}):</span>
+        <button class="btn bts btsm" onclick="baixarModelo('${v}','docx')">&#128196; Word em branco</button>
+        <button class="btn bts btsm" onclick="baixarModelo('${v}','pdf')">PDF</button></div>
+      <details style="font-size:11.5px;margin-bottom:7px"><summary style="cursor:pointer;font-weight:700;color:var(--navy)">&#128203; Checklist do levantamento — consulta (${its.length} itens)</summary>
+        <div style="background:var(--gray-lt);border-radius:9px;padding:9px 12px;margin-top:5px">${lis}</div></details>
+      <div id="lev-resumo" style="display:none"></div>
+      <div class="linha-acao" style="flex-wrap:wrap">
+        <button class="btn btp" onclick="levAbrir('pre')">&#128176; Abrir precificação</button></div></div>`;}
   return `<div class="bloco"><div class="bloco-t">&#128221; Levantamento &amp; precificação <span id="lev-cont" style="color:var(--gray);font-weight:normal"></span></div>
     <div id="lev-modelo" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:7px;font-size:11.5px">
       <span>&#128229; <b>Modelo do relatório</b> (${levVarianteRot(v)}):</span>
@@ -4177,6 +4211,7 @@ async function levCarregar(t){
 }
 function levResumoCard(){
   const b=ge("lev-resumo"),c=ge("lev-cont");if(!E._lev)return;
+  if(LEV_SUSPENSO){if(c)c.textContent=E._lev.sel.length?"· "+E._lev.sel.length+" produto(s) marcado(s)":"";return;}
   const its=levFichaDef(E._lev.variante).flatMap(s=>s.itens).filter(x=>["num","int","date","seg","txt"].includes(x.tipo)).length;
   const f=levFaltas(),pct=Math.round((its-f)/its*100);
   if(c)c.textContent="· "+pct+"% preenchido";
@@ -4219,20 +4254,22 @@ function levAbrir(abaInicial){
         <span style="flex:1"></span>
         <span id="lev-status" style="font-size:11px;color:var(--gray)"></span>
         <button class="btn bts btsm" onclick="levFechar()">✕ Fechar</button></div>
-      <div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">
-        <button class="btn btsm" id="lev-aba-fic" onclick="levAba('fic')">&#128203; 1. Levantamento</button>
+      <div style="display:flex;gap:6px;margin-top:7px;flex-wrap:wrap">${LEV_SUSPENSO
+        ?`<button class="btn btsm btp" id="lev-aba-pre" onclick="levAba('pre')">&#128176; Precificação</button>`
+        :`<button class="btn btsm" id="lev-aba-fic" onclick="levAba('fic')">&#128203; 1. Levantamento</button>
         <button class="btn btsm" id="lev-aba-pre" onclick="levAba('pre')">&#128176; 2. Precificação</button>
-        <button class="btn btsm" id="lev-aba-par" onclick="levAba('par')">&#128196; 3. Parecer</button></div></div>
+        <button class="btn btsm" id="lev-aba-par" onclick="levAba('par')">&#128196; 3. Parecer</button>`}</div></div>
     <div id="lev-v-fic"></div>
     <div id="lev-v-par" style="display:none"></div>
     <div id="lev-v-pre" style="display:none"></div></div>`;
-  levRender();levAba(abaInicial==="par"||abaInicial==="pre"?abaInicial:"fic");}
+  levRender();levAba(LEV_SUSPENSO?"pre":(abaInicial==="par"||abaInicial==="pre"?abaInicial:"fic"));}
 function levFechar(){clearTimeout(E._levTimer);levSalvaFlush();const ov=ge("lev-ov");if(ov)ov.style.display="none";}
-function levAba(k){["fic","par","pre"].forEach(x=>{
+function levAba(k){if(LEV_SUSPENSO)k="pre";
+  ["fic","par","pre"].forEach(x=>{
   const v=ge("lev-v-"+x);if(v)v.style.display=x===k?"block":"none";
   const b=ge("lev-aba-"+x);if(b){b.className="btn btsm "+(x===k?"btp":"bts");}});
   if(k==="par")levDesenhaParecer();if(k==="pre")levDesenhaPre();}
-function levRender(){levDesenhaFicha();levDesenhaParecer();levDesenhaPre();}
+function levRender(){if(!LEV_SUSPENSO){levDesenhaFicha();levDesenhaParecer();}levDesenhaPre();}
 // ---- aba 1: a ficha
 const LEV_REP_COLS=["Modalidade","Valor total","Parcela","Situação","Em atraso p/ regularizar"];
 function levRepLinha(g,i,row){
@@ -4262,7 +4299,7 @@ function levNum(id,val,el){
   const w=ge("lev-warn-"+id);
   if(levTemLetra(val)){E._lev.v[id]=null;if(el)el.style.borderColor="var(--amber)";if(w)w.style.display="block";}
   else{if(el)el.style.borderColor="";if(w)w.style.display="none";E._lev.v[id]=levParseBR(val);}
-  E._lev.v.rfb_total=levTotalRFB();levSalvaAgenda();levChips();levResumoCard();}
+  if(!LEV_SUSPENSO)E._lev.v.rfb_total=levTotalRFB();levSalvaAgenda();levChips();levResumoCard();}
 function levNumBlur(el,id,tipo){const v=E._lev.v[id];
   if(v!=null&&v!==0)el.value=tipo==="int"?String(Math.round(v)):ORC.fmt(v);
   if(["exec_fed","exec_est","exec_mun","rfb_simples","rfb_demais","rfb_prev"].includes(id))levDesenhaFicha();
@@ -4553,11 +4590,12 @@ function levVcParse(texto){
   html=html.trim().replace(/^```html?\s*/i,"").replace(/```\s*$/,"").trim();
   return{html:html,avisos:av};}
 async function levVcGerar(){
+  if(LEV_SUSPENSO){toast("A versão comercial da IA está pausada até janeiro, junto com o parecer.","erro");return;}
   const L=E._lev;if(!L||!E.atual||L.tarefa!==E.atual.id_tarefa)return;
   if(!L.sel.length&&!levPrfOn()){toast("Faça a precificação primeiro — a seção de investimento usa os honorários oficiais.","erro");levAba("pre");return;}
   const f=L.legadoOk?0:levFaltas();
   if(f>0&&!confirm("A ficha ainda tem "+f+" campo(s) em aberto — a IA vai marcar [CONFIRMAR] no que faltar. Gerar mesmo assim?"))return;
-  L.v.rfb_total=levTotalRFB();
+  if(!LEV_SUSPENSO)L.v.rfb_total=levTotalRFB();
   const o=L.sel.length?levAplicaAjustes(ORC.orcar(L.sel,L.v)):{totalFixo:0,exito:null};
   let hon=levTextoProposta()
     +(L.sel.length?"\nTotal do investimento fixo à vista: "+(o.totalFixo>0?ORC.fmt(o.totalFixo):"—")
@@ -4941,7 +4979,7 @@ async function levEmitirDocs(t,momento){
       try{await levVcGerar();}catch(e){}
       if(!(L.vc&&L.vc.html))avisoVc="a IA não conseguiu gerar a versão comercial agora";}}
   // 2) Word com TODOS os dados preenchidos + parecer
-  L.v.rfb_total=levTotalRFB();
+  if(!LEV_SUSPENSO)L.v.rfb_total=levTotalRFB();
   const dados={v:L.v,x:L.x,l:L.l,sel:L.sel,aj:L.aj,variante:L.variante};
   const cab=`<table style="width:100%;border-collapse:collapse;margin-bottom:12px"><tr><td style="background:#2C6E8A;color:#FFFFFF;padding:12px 16px">
       <div style="font-size:9pt;font-weight:700;letter-spacing:.16em">GRUPO VILLELA · LEVANTAMENTO INTERNO</div>
@@ -5197,7 +5235,7 @@ function levPrfHTML(){
 function levDesenhaPre(){
   const box=ge("lev-v-pre");if(!box||!E._lev)return;
   const L=E._lev,F=ORC.fmt;
-  L.v.rfb_total=levTotalRFB();
+  if(!LEV_SUSPENSO)L.v.rfb_total=levTotalRFB();
   const temFixo=L.sel.some(k=>LEV_PRODUTOS.find(p=>p.k===k).fixo);
   const temSoEx=L.sel.includes("soex");
   const prods=LEV_PRODUTOS.map(p=>{
@@ -5229,11 +5267,11 @@ function levDesenhaPre(){
       if(c.tipo==="txt")return `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:700;margin-bottom:3px">${c.r}</div>
         <textarea class="fta" rows="2" placeholder="ex.: porte da empresa, nº de declarações em atraso, urgência do cliente…" oninput="E._lev.v['${c.id}']=this.value;levSalvaAgenda()" onblur="levDesenhaPre()">${esc(String(L.v[c.id]||""))}</textarea>
         <div style="font-size:10.5px;color:var(--gray)">${c.o}</div></div>`;
-      const v=L.v[c.id];const daFicha=v!=null&&!c.extra;
+      const v=L.v[c.id];const daFicha=!LEV_SUSPENSO&&v!=null&&!c.extra;
       return `<div><div style="font-size:12px;font-weight:700;margin-bottom:3px">${c.r}${daFicha?' <span style="font-weight:400;color:var(--green)">· do levantamento ✓</span>':c.opc?' <span style="font-weight:400;color:var(--gray)">(p/ estimar o êxito)</span>':""}</div>
         <input class="fi" style="margin:0" inputmode="decimal" placeholder="${c.tipo==="int"?"0":"0,00"}" value="${v==null?"":(c.tipo==="int"?String(v):F(v))}"
           oninput="levNum('${c.id}',this.value)" onblur="levNumBlur(this,'${c.id}','${c.tipo||""}')">
-        <div style="font-size:10.5px;color:var(--gray)">Onde achar: ${c.o}</div></div>`;}).join("")+"</div>";
+        <div style="font-size:10.5px;color:var(--gray)">Onde achar: ${LEV_SUSPENSO&&c.id==="rfb_total"?"soma dos débitos na Receita (e-CAC)":c.o}</div></div>`;}).join("")+"</div>";
   if(linAt.length&&L.sel.includes("gar"))campos=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:8px">✓ <b>Negociação disponível HOJE (classe atual)</b> veio da ficha, débito a débito: ${linAt.map(r=>`${r.t?esc(r.t)+" · ":""}${r.n}x de ${F(r.v)}${r.ev>0?` (+ entrada ${r.en||"—"} de ${F(r.ev)})`:""}`).join(" &nbsp;|&nbsp; ")} — <b>mensal somada ${F(ORC.r2(linAt.reduce((s,r)=>s+r.v,0)))}</b> (é com ela que a garantia se compara). Para mexer, edite na ficha, seção CAPAG.</div>`+campos;
   vis.filter(c=>c.tipo==="sel").forEach(c=>{if(L.v[c.id]==null)L.v[c.id]=+c.ops[0][0];});
   let res="",tot="";
@@ -5279,7 +5317,7 @@ function levDesenhaPre(){
       <div><div style="font-size:9.5px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Êxito estimado</div>
         <div style="font-size:18px;font-family:'DM Mono',monospace">${L.sel.includes("soex")?F((o.blocos.find(b=>b.chave==="soex")||{}).valor??null):(o.exito.valor!=null?F(o.exito.valor):ORC.pctTx(ORC.pctExito(L.v))+"% s/ desconto")}</div></div>
       <button class="btn" style="background:white;color:var(--dani)" onclick="levCopiarProposta()">Copiar texto da proposta</button></div>`;}
-  box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">💡 Débitos, entradas e CAPAG <b>já vieram do levantamento</b> — marque os produtos e confira. Amarelo = requer aprovação de ${ORC.P.APROVADORES}; vermelho = corrija o dado.</div>
+  box.innerHTML=`<div style="font-size:12px;background:var(--ice);color:var(--dani);border-radius:9px;padding:8px 12px;margin-bottom:10px">${LEV_SUSPENSO?"💡 Marque os produtos e preencha os números pedidos (do e-CAC/Regularize). Amarelo = requer aprovação de "+ORC.P.APROVADORES+"; vermelho = corrija o dado.":"💡 Débitos, entradas e CAPAG <b>já vieram do levantamento</b> — marque os produtos e confira. Amarelo = requer aprovação de "+ORC.P.APROVADORES+"; vermelho = corrija o dado."}</div>
     <div class="bloco-t">O que vai na proposta? (pode mais de um)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;margin-bottom:12px">${prods}</div>
     ${levPrfHTML()}
@@ -5292,7 +5330,7 @@ function levDesenhaPre(){
     ${L.sel.length?`<div class="bloco-t" style="margin-top:12px">Orçamento</div>${res}${tot}`:""}`;}
 function levTextoProposta(){
   const L=E._lev;if(!L||(!L.sel.length&&!levPrfOn()))return "";
-  L.v.rfb_total=levTotalRFB();
+  if(!LEV_SUSPENSO)L.v.rfb_total=levTotalRFB();
   if(!L.sel.length)return levPrfLinha();   // só o PRF marcado
   const o=levAplicaAjustes(ORC.orcar(L.sel,L.v)),F=ORC.fmt,Ls=[];
   o.blocos.forEach(b=>{
@@ -5878,7 +5916,7 @@ async function salvarFreqData(){
   // 24/11/2026 (Bruna): parecer com ficha INCOMPLETA pode ser reagendado sem
   // concluir (ex.: e-CAC não liberado) — mas exige justificativa no histórico
   // E a confirmação de que o assessor JÁ COBROU o cliente pela pendência.
-  if(!t._impulso&&CHECKLIST_OPS[t.operacao]&&!levFechada(t)&&(dm||check!==t.check_)
+  if(!LEV_SUSPENSO&&!t._impulso&&CHECKLIST_OPS[t.operacao]&&!levFechada(t)&&(dm||check!==t.check_)
      &&E._lev&&E._lev.tarefa===t.id_tarefa&&!E._lev.legadoOk&&levFaltas()>0){
     const motivo=(prompt("Reagendar o parecer sem concluir: o que está TRAVANDO a conclusão? (obrigatório — vai para o histórico)\n\nEx.: cliente ainda não liberou o e-CAC.")||"").trim();
     if(!motivo){toast("Sem justificativa o parecer não é reagendado.","erro");return;}
@@ -5945,7 +5983,7 @@ async function salvarQueda(){
 async function enviarParecerFranq(){
   const s=E._parecerSol;if(!s)return;
   if(E.atual&&!chkConfirmaConclusao(E.atual,"franq"))return;
-  if(E.atual&&CHECKLIST_OPS[E.atual.operacao]&&E._lev&&E._lev.tarefa===E.atual.id_tarefa)try{await levDocSnapshot();}catch(e){}
+  if(!LEV_SUSPENSO&&E.atual&&CHECKLIST_OPS[E.atual.operacao]&&E._lev&&E._lev.tarefa===E.atual.id_tarefa)try{await levDocSnapshot();}catch(e){}
   const f=(ge("par-file").files||[])[0];
   if(!f){toast("Anexe o parecer antes de enviar.","erro");return;}
   const MSG="Análise finalizada! Já pode agendar com o jurídico a reunião de retorno para apresentarmos a proposta.";
@@ -6000,7 +6038,7 @@ async function concluirTarefa(){
   // 📋 checklist do levantamento: OBRIGATÓRIO completo para concluir
   if(!chkConfirmaConclusao(t))return;
   // 📸 guarda o parecer em Word no banco antes de concluir (dados crus p/ heads)
-  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
+  if(!LEV_SUSPENSO&&CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
     try{await levDocSnapshot();}catch(e){}
     // 📎 concluiu sem passar pela correção? emite os dois documentos aqui
     if(!E._lev.docsEm)try{await levEmitirDocs(t,"concluir");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
@@ -6547,7 +6585,7 @@ async function enviarCorrecao(){
   // prazo fixo: 1 dia útil para a head devolver (sem escolha do assessor)
   const ret=somaDiasUteis(new Date(),1).toISOString().slice(0,10);
   // 📸 congela o parecer preenchido no banco — quem corrige baixa direto da lista
-  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
+  if(!LEV_SUSPENSO&&CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa){
     try{await levDocSnapshot();}catch(e){}
     // 📎 Word completo + PDF comercial anexados para a head (Bruna, 03/12/2026)
     try{await levEmitirDocs(t,"enviar para correção");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
@@ -6576,7 +6614,7 @@ function abrirEncerrar(){const t=E.atual;
     E._gateDepois="encerrar";abrirGateProposta();return;}
   // 📝 no ENCERRAR (arquivar) o levantamento só pergunta — encerrar cobre
   // desistência/prejudicado, onde exigir a ficha completa não faria sentido
-  if(CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa&&!E._lev.legadoOk){
+  if(!LEV_SUSPENSO&&CHECKLIST_OPS[t.operacao]&&E._lev&&E._lev.tarefa===t.id_tarefa&&!E._lev.legadoOk){
     const fE=levFaltas();
     if(fE>0&&!confirm("📝 A ficha de levantamento ainda tem "+fE+" campo(s) em aberto. Encerrar (arquivar) mesmo assim?"))return;}
   // laudo: arquivar também exige a fase final (alimenta a taxa de deferimento)
