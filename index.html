@@ -5732,7 +5732,7 @@ function taxCardHTML(c){
     :`<span class="tag tm">&#129518; TAX: não solicitada</span>`;
   let btns="";
   if(!TAX_ROT[s])btns=`<button class="btn btp btsm" onclick="setTaxCard('SOLICITADO')">&#129518; Solicitei o cálculo da TAX</button>`;
-  else if(s==="SOLICITADO")btns=`<button class="btn btp btsm" onclick="taxCobrei('${esc(c.id_cliente)}')">&#128222; Cobrei — +3 dias</button> <button class="btn btg btsm" onclick="setTaxCard('CALCULADO')">&#10003; Cálculo voltou</button>`;
+  else if(s==="SOLICITADO")btns=`<button class="btn btp btsm" onclick="taxCobrei('${esc(c.id_cliente)}')">&#128222; Cobrei — +3 dias</button> <button class="btn btg btsm" onclick="taxVoltou('${esc(c.id_cliente)}')">&#10003; Cálculo voltou</button>`;
   else if(s==="CALCULADO")btns=`<button class="btn btg btsm" onclick="setTaxCard('FECHADO')">TAX fechado</button> <button class="btn bts btsm" onclick="setTaxCard('SEM_POSSIBILIDADE')">sem possibilidade</button>`;
   return `<div style="width:100%;margin-top:5px;padding:7px 10px;background:#FBFAF5;border:1px solid #E6D9AE;border-radius:9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
     ${selo}${s==="SOLICITADO"?`<span style="font-size:11px;color:#7F6000">&#9202; cobre o retorno do cálculo${c.tax_cobranca_dt?` · próxima cobrança ${brData(String(c.tax_cobranca_dt).slice(0,10))}`:""}</span>`:""}
@@ -10370,10 +10370,35 @@ async function taxCobrei(id){
   if(E._cliCard&&E._cliCard.id_cliente===id&&E.atual)carregarCliExtra(E.atual);
   else recarregar();
 }
-// "Cálculo voltou" a partir do cartão de cobrança (Minhas Tarefas)
-async function taxVoltou(id){
+// "Voltou" pergunta o DESFECHO antes de sumir com o cartão (sugestão da
+// equipe via Bruna, 10/12/2026): juntada do cálculo (anexa e marca Calculado)
+// ou Sem possibilidade — antes marcava CALCULADO direto e não dava para registrar
+function taxVoltou(id){
+  modal2("&#129518; O retorno da TAX chegou — qual foi o desfecho?","",`
+    <div class="bloco-t">&#128202; Veio o cálculo (juntada)</div>
+    <input type="file" id="taxv-file" style="font-size:11px;width:100%;margin-bottom:6px">
+    <button class="btn btg btw" style="width:100%" onclick="taxVoltouCalc('${esc(id)}')">&#128202; Juntar o cálculo e marcar CALCULADO</button>
+    <div style="font-size:10.5px;color:var(--gray);margin:3px 0 12px">Sem o arquivo em mãos? Pode marcar sem anexar — dá para juntar depois pela ficha do cliente (📎 do cálculo da TAX).</div>
+    <div class="bloco-t">&#10060; Sem possibilidade</div>
+    <button class="btn btr btw" style="width:100%" onclick="taxVoltouSem('${esc(id)}')">&#10060; O contador informou que NÃO há possibilidade</button>
+    <div class="linha-acao" style="margin-top:12px"><button class="btn bts" onclick="fecharModal2()">Cancelar</button></div>`);
+}
+async function taxVoltouCalc(id){
+  const inp=ge("taxv-file");const f=inp&&inp.files?inp.files[0]:null;
+  if(f){if(f.size>25*1024*1024){toast("Arquivo acima de 25 MB.","erro");return;}
+    try{await DB.docEnviar(f,id,"");
+      await DB.nota({id_tarefa:"",id_cliente:id,tipo:"HISTORICO",texto:"📎 Cálculo da TAX anexado por "+E.perfil.nome_sistema+" ("+f.name+")"});}
+    catch(e){toast("Erro ao anexar: "+e.message,"erro");return;}}
+  fecharModal2();
   await setTaxCli(id,"CALCULADO");
-  if(!(E._cliCard&&E._cliCard.id_cliente===id))recarregar();
+  if(E._cliCard&&E._cliCard.id_cliente===id&&E.atual)carregarCliExtra(E.atual);
+  else recarregar();
+}
+async function taxVoltouSem(id){
+  fecharModal2();
+  await setTaxCli(id,"SEM_POSSIBILIDADE");
+  if(E._cliCard&&E._cliCard.id_cliente===id&&E.atual)carregarCliExtra(E.atual);
+  else recarregar();
 }
 // anexa o cálculo da TAX aos documentos do cliente
 async function anexarCalcTax(id){
