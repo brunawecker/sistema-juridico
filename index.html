@@ -7398,6 +7398,9 @@ async function telaDiario(dia){
       const emProd=solF.filter(s=>!/EM DIA/i.test(s.tarefa_status||""));
       const urgReun=s=>{if(!s.data_reuniao)return false;const d=new Date(s.data_reuniao+"T12:00:00"),h0=new Date();h0.setHours(12,0,0,0);return (d-h0)/86400000<=2;};
       const brR=s=>new Date(s.data_reuniao+"T12:00:00").toLocaleDateString("pt-BR");
+      // entrega com margem (Bruna, 10/12/2026): dia ÚTIL anterior à reunião
+      const brE=s=>{const d=new Date(s.data_reuniao+"T12:00:00");do{d.setDate(d.getDate()-1);}while([0,6].includes(d.getDay()));
+        const h0=new Date();h0.setHours(0,0,0,0);return (d<h0?new Date(s.data_reuniao+"T12:00:00"):d).toLocaleDateString("pt-BR");};
       h+=`<div class="painel" style="background:#F0F7FB;border-color:#B9D8E1${prontasF.length?";border-left:4px solid var(--red)":""}">
         <div class="bloco-t" style="color:var(--dani)">&#128233; Franqueados aguardando resposta no portal (${solF.length}) ${escHead()?'<span style="font-weight:400;font-size:10.5px;color:var(--gray)">— só os seus + sem advogada (interruptor “minha carteira”)</span>':""}</div>`+
         (prontasF.length?`<div style="font-size:12px;font-weight:700;color:var(--red);margin:2px 0 4px">&#9989; ${prontasF.length} com parecer PRONTO — só falta vocês enviarem:</div>`+
@@ -7411,11 +7414,11 @@ async function telaDiario(dia){
           const prazoDe=s=>s.data_reuniao?new Date(s.data_reuniao+"T18:00:00").getTime():new Date(s.criado).getTime()+48*3600e3;
           const ordenadas=emProd.slice().sort((a,b)=>prazoDe(a)-prazoDe(b));
           const chip=s=>{const p=prazoDe(s),h2=(p-agora)/3600e3;
-            if(s.data_reuniao&&urgReun(s))return `<span class="tag ti">&#128197; ${s.head===eu?"SUA devolução":"devolução"} ${brR(s)}${s.hora_reuniao?" às "+esc(s.hora_reuniao):""}</span>`;
-            if(s.data_reuniao)return `<span class="tag td2">reunião ${brR(s)}</span>`;
+            if(s.data_reuniao&&urgReun(s))return `<span class="tag ti">&#128197; ${s.head===eu?"SUA devolução":"devolução"} ${brR(s)}${s.hora_reuniao?" às "+esc(s.hora_reuniao):""} · entregar até ${brE(s)}</span>`;
+            if(s.data_reuniao)return `<span class="tag td2">reunião ${brR(s)} · entregar ${brE(s)}</span>`;
             if(h2<0)return `<span class="tag ti">&#9200; prazo de 48h ESTOUROU há ${Math.ceil(-h2/24)}d</span>`;
             return `<span class="tag ${h2<=12?"ti":"td2"}">&#9200; entrega em ${Math.floor(h2)}h</span>`;};
-          return ordenadas.slice(0,8).map(s=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(s.franqueado)}</b> pede <b>parecer</b> · ${esc(s.empresa)} ${chip(s)}${s.status==="NOVA"?' <span class="tag ts">distribuir JÁ — o prazo corre desde '+new Date(s.criado).toLocaleDateString("pt-BR")+'</span>':""}</span>
+          return ordenadas.slice(0,8).map(s=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(s.franqueado)}</b> pede <b>parecer</b> · ${esc(s.empresa)} ${s.head?`<span class="tag ${s.head===eu?"tek":"tda"}" title="advogada indicada pelo franqueado">&#9878; ${s.head===eu?"você":esc(s.head)}</span>`:""} ${chip(s)}${s.status==="NOVA"?' <span class="tag ts">distribuir JÁ — o prazo corre desde '+new Date(s.criado).toLocaleDateString("pt-BR")+'</span>':""}</span>
             <span style="font-size:11px;color:var(--gray)">em produção${s.assessor?" com "+esc(s.assessor):" — sem assessor"}</span></div>`).join("")
           +(ordenadas.length>8?`<div style="font-size:11px;color:var(--gray)">… e mais ${ordenadas.length-8}</div>`:"")
           +`<div style="font-size:10.5px;color:var(--gray);margin-top:3px">Ao distribuir, o prazo (48h ou a reunião) entra sozinho como <b>prazo fatal</b> na tarefa — fura para o topo do dia do assessor.</div>`;})()+
@@ -8942,6 +8945,7 @@ async function telaFranqueados(){
   const solHtml=s=>{const st=solRot[s.status]||["tm",s.status];
     return `<div class="linha-item" style="align-items:flex-start">
       <span style="font-size:12.5px"><span class="tag ${st[0]}">${st[1]}</span>
+        ${s.head?`<span class="tag ${s.head===eu?"tek":"tda"}" title="advogada indicada pelo franqueado no pedido">&#9878; head: ${s.head===eu?"você":esc(s.head)}</span>`:'<span class="tag tm">&#9878; sem head</span>'}
         <b>${esc(s.franqueado)}</b> pede <b>parecer tributário</b> · ${esc(s.empresa)}${s.cnpj?` · <span style="font-family:'DM Mono'">${esc(s.cnpj)}</span>`:""}
         <span style="font-size:10.5px;color:var(--gray)">· ${new Date(s.criado).toLocaleDateString("pt-BR")}</span>
         <br><span style="font-size:11.5px;color:var(--gray)">${esc(s.descricao)}</span>
