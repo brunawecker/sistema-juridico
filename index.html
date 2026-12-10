@@ -11026,6 +11026,9 @@ function desenhaCobranca(){
 
 // =================================================== TELA: PROPOSTAS (completa)
 async function telaPropostas(){
+  // 🧷 filtros sobrevivem à recarga (Eduarda, 10/12/2026): recusar/fechar/
+  // salvar negociação recarregam a tela e ela voltava sem o filtro da advogada
+  const _fl={};["pp-q","pp-mi","pp-sit","pp-st","pp-or"].forEach(k=>{const el=ge(k);if(el&&E.view==="prop")_fl[k]=el.value;});
   setNav("prop",E.perfil.head_sim?"Propostas Comerciais":"Minhas Propostas"); carregando();
   let ps,cls;try{[ps,cls]=await Promise.all([DB.propostas(),DB.clientes("").catch(()=>[])]);}catch(e){return erro(e.message);}
   E._props=ps||[];E._propMap={};E._props.forEach(p=>E._propMap[p.id_proposta]=p);
@@ -11060,6 +11063,7 @@ async function telaPropostas(){
       <button class="btn btp btsm" onclick="abrirProposta()">+ Lançar proposta</button>
       ${E.perfil.head_sim?`<button class="btn bts btsm" title="Propostas apagadas nos últimos 90 dias — restaure em um clique" onclick="abrirLixeiraProps()">&#128465; Lixeira</button>`:""}</div>
     <div id="pp-lista"></div>`;
+  Object.keys(_fl).forEach(k=>{const el=ge(k);if(el&&_fl[k]!==undefined)el.value=_fl[k];});
   desenhaProps();
 }
 // atalho dos cartões de resumo + coerência entre o filtro de situação e o
