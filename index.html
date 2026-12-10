@@ -10378,17 +10378,20 @@ function taxVoltou(id){
     <div class="bloco-t">&#128202; Veio o cálculo (juntada)</div>
     <input type="file" id="taxv-file" style="font-size:11px;width:100%;margin-bottom:6px">
     <button class="btn btg btw" style="width:100%" onclick="taxVoltouCalc('${esc(id)}')">&#128202; Juntar o cálculo e marcar CALCULADO</button>
-    <div style="font-size:10.5px;color:var(--gray);margin:3px 0 12px">Sem o arquivo em mãos? Pode marcar sem anexar — dá para juntar depois pela ficha do cliente (📎 do cálculo da TAX).</div>
+    <div style="font-size:10.5px;color:var(--gray);margin:3px 0 12px">O anexo é <b>obrigatório</b> — é a juntada do cálculo que comprova o retorno (fica nos documentos do cliente).</div>
     <div class="bloco-t">&#10060; Sem possibilidade</div>
     <button class="btn btr btw" style="width:100%" onclick="taxVoltouSem('${esc(id)}')">&#10060; O contador informou que NÃO há possibilidade</button>
     <div class="linha-acao" style="margin-top:12px"><button class="btn bts" onclick="fecharModal2()">Cancelar</button></div>`);
 }
 async function taxVoltouCalc(id){
   const inp=ge("taxv-file");const f=inp&&inp.files?inp.files[0]:null;
-  if(f){if(f.size>25*1024*1024){toast("Arquivo acima de 25 MB.","erro");return;}
-    try{await DB.docEnviar(f,id,"");
-      await DB.nota({id_tarefa:"",id_cliente:id,tipo:"HISTORICO",texto:"📎 Cálculo da TAX anexado por "+E.perfil.nome_sistema+" ("+f.name+")"});}
-    catch(e){toast("Erro ao anexar: "+e.message,"erro");return;}}
+  // anexo OBRIGATÓRIO (Bruna, 10/12/2026): se há possibilidade, a juntada do
+  // cálculo comprova — sem arquivo não marca CALCULADO
+  if(!f){toast("Anexe o arquivo do cálculo — a juntada é obrigatória quando há possibilidade.","erro");return;}
+  if(f.size>25*1024*1024){toast("Arquivo acima de 25 MB.","erro");return;}
+  try{await DB.docEnviar(f,id,"");
+    await DB.nota({id_tarefa:"",id_cliente:id,tipo:"HISTORICO",texto:"📎 Cálculo da TAX anexado por "+E.perfil.nome_sistema+" ("+f.name+")"});}
+  catch(e){toast("Erro ao anexar: "+e.message,"erro");return;}
   fecharModal2();
   await setTaxCli(id,"CALCULADO");
   if(E._cliCard&&E._cliCard.id_cliente===id&&E.atual)carregarCliExtra(E.atual);
