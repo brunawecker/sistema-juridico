@@ -656,14 +656,23 @@ def main():
           select v.vw from v join t on t.tb = v.vw
           where array(select unnest(t.cols) except select unnest(v.cols)) <> '{}'""")
         congeladas = [r[0] for r in cur.fetchall()]
+        # 10/12/2026: um CREATE que falha ABORTA a transação inteira — a rotina
+        # ficou 4 dias sem rodar (view abordagem_pedidos não é "select *" puro).
+        # Cada tentativa agora vive num SAVEPOINT: falhou, desfaz só ela e avisa.
+        descongeladas = 0
         for vw in congeladas:
+            cur.execute("savepoint descongela")
             try:
                 cur.execute(f"""create or replace view public.{vw}
                     with (security_invoker=true) as select * from juridico.{vw}""")
+                cur.execute("release savepoint descongela")
+                descongeladas += 1
                 print(f"8. janela pública {vw} descongelada (colunas novas expostas)")
             except Exception as e:
-                print(f"8. AVISO: não consegui descongelar {vw}: {e}")
-        if congeladas:
+                cur.execute("rollback to savepoint descongela")
+                print(f"8. AVISO: não consegui descongelar {vw} — a view não é um espelho "
+                      f"simples; recriar à mão com as colunas novas (sql): {e}")
+        if descongeladas:
             cur.execute("notify pgrst, 'reload schema'")
         else:
             print("8. janelas públicas: todas em dia")
