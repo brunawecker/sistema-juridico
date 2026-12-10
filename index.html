@@ -134,6 +134,15 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .det{background:white;border:1px solid var(--border);border-radius:10px;margin-bottom:7px;overflow:hidden}
 .det summary{cursor:pointer;list-style:none;padding:11px 14px;display:flex;align-items:center;gap:9px}
 .det summary::-webkit-details-marker{display:none}
+/* 🔍 Busca rápida de cliente (Bruna, 10/12/2026): mini-aba lateral que abre de
+   qualquer tela com a ficha da Gestão de Clientes; fica ABAIXO dos modais
+   (z 200/300) para "abrir cartão" e "Editar cadastro" aparecerem por cima */
+.qc{position:fixed;top:0;right:0;bottom:0;width:min(640px,100vw);background:var(--bg);border-left:1px solid var(--border);
+  box-shadow:-12px 0 40px rgba(44,110,138,.22);z-index:190;display:none;flex-direction:column}
+.qc.aberto{display:flex}
+.qc-topo{background:white;border-bottom:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:8px}
+.qc-corpo{flex:1;overflow-y:auto;padding:12px 14px 60px}
+@media(max-width:820px){.qc-rot{display:none}}
 .cap{height:9px;background:var(--gray-lt);border-radius:5px;overflow:hidden;margin:5px 0}
 .cap>div{height:100%;border-radius:5px}
 .calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
@@ -224,6 +233,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
           cursor:pointer" onclick="pararAvulsa()" title="Clique para encerrar e salvar o tempo">
           &#9201; <span id="chip-timer-desc"></span> <span id="chip-timer-num" style="font-family:'DM Mono'">0:00</span> &#9632;</span>
         <span id="area-vercomo"></span>
+        <button class="btn bts btsm" id="qc-btn" style="display:none" onclick="qcAbrir()" title="Buscar um cliente e ver a ficha sem sair desta tela (atalho: Ctrl+F no Windows, Cmd+F no Mac)">&#128269; <span class="qc-rot">Cliente</span></button>
         <button class="btn bts btsm" onclick="recarregar()">&#8635;</button>
         <button class="btn bts btsm" onclick="sair()">Sair</button>
       </div>
@@ -263,6 +273,16 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   <button id="fab-btn" onclick="toggleFab()" style="width:52px;height:52px;border-radius:50%;
     background:var(--navy);color:white;border:none;font-size:24px;cursor:pointer;
     box-shadow:0 4px 16px rgba(0,0,0,.25)">+</button>
+</div>
+
+<!-- 🔍 BUSCA RÁPIDA DE CLIENTE (Bruna, 10/12/2026): mini-aba lateral, abre de qualquer tela -->
+<div class="qc" id="qc">
+  <div class="qc-topo">
+    <input class="si" id="qc-q" placeholder="&#128269; Nome, CNPJ ou ID do cliente..." oninput="qcBuscar()" autocomplete="off" style="min-width:120px">
+    <button class="btn bts btsm" onclick="qcAbrir(true)" title="Recarregar os dados dos clientes">&#8635;</button>
+    <button class="btn bts btsm" onclick="qcFechar()" title="Fechar (Esc)">&#10005;</button>
+  </div>
+  <div class="qc-corpo"><div id="qc-res"></div><div id="qc-card"></div></div>
 </div>
 
 <div id="toast"></div>
@@ -2108,6 +2128,7 @@ function montarMenu(){
       ["agora","&#128994;","Em Andamento Agora",telaAgora]);}
   E._itens=itens;
   montarFab(vend);
+  const qb=ge("qc-btn");if(qb)qb.style.display="";   // 🔍 busca rápida de cliente no topo (equipe interna)
   retomarSessaoAtiva();
   const nav=ge("sb-nav"); nav.innerHTML="";
   itens.forEach(([v,ic,rot,fn])=>{const b=ce("button");b.className="ni";b.dataset.v=v;
@@ -6767,6 +6788,19 @@ ge("modal").addEventListener("click",ev=>{if(ev.target!==ge("modal"))return;
 ge("modal2").addEventListener("click",ev=>{if(ev.target!==ge("modal2"))return;
   if(modalTemTexto("modal2")){toast("Seu texto está guardado como rascunho — para fechar, use o ✕ no canto.","erro");return;}
   fecharModal2();});
+// 🔍 atalho da busca rápida de cliente (Bruna, 10/12/2026): Ctrl+F (Windows)
+// ou Cmd+F (Mac) abre a mini-aba em QUALQUER tela — toma o lugar do "procurar
+// na página" do navegador (que segue no menu Editar → Localizar). Esc fecha,
+// só se nenhum cartão/janelinha estiver aberto por cima (o Esc deles é deles).
+document.addEventListener("keydown",ev=>{
+  if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&!ev.altKey&&String(ev.key||"").toLowerCase()==="f"){
+    const qb=ge("qc-btn");if(!E.perfil||!qb||qb.style.display==="none")return;
+    // cartão/janelinha aberto por cima: deixa o procurar do navegador agir nele
+    if(ge("modal").classList.contains("aberto")||ge("modal2").classList.contains("aberto"))return;
+    ev.preventDefault();qcAbrir();return;}
+  if(ev.key==="Escape"){const p=ge("qc");
+    if(p&&p.classList.contains("aberto")&&!ge("modal").classList.contains("aberto")&&!ge("modal2").classList.contains("aberto"))qcFechar();}
+});
 
 // vitrine paginada das sugestões: 8 por página, navegação sem recarregar
 function desenhaSugestoes(){
@@ -9576,12 +9610,14 @@ async function exportarClientesPlanilhaGo(){
   fecharModal2();
   toast("Planilha baixada ("+total+" clientes) — abre direto no Excel.","ok");
 }
-async function telaClientes(){
-  setNav("cli",E.perfil.head_sim?"Gestão de Clientes":"Buscar Clientes"); carregando();
-  E._fSit="TODOS";E._fReg="TODOS";E._fAtivo="TODOS";E._fSN="TODOS";E._fImp="TODOS";E._fUF="TODOS";E._fCid="TODOS";E._fPros="TODOS";E._fEcac="TODOS";E._clPag=0;E._clModo="cli";
-  if(E._fHead===undefined)E._fHead=escHead()||"TODOS";
-  let cs,ops,pns,abs;try{[cs,ops,pns,abs]=await Promise.all([DB.clientes(""),DB.tarefas(),
-    DB.prospecNotas().catch(()=>[]),DB.abPedidos().catch(()=>[])]);}catch(e){return erro(e.message);}
+// Carga da base de clientes (clientes, tarefas, caderninho, pedidos de abordagem,
+// fases/varas, impedidos, assessores por cliente). Era o começo de telaClientes;
+// virou função própria em 10/12/2026 para a BUSCA RÁPIDA (mini-aba) usar a mesma
+// carga — corpo copiado igual, regras preservadas. Lança erro se o banco falhar.
+async function carregarBaseClientes(op){
+  op=op||{};
+  let cs,ops,pns,abs;[cs,ops,pns,abs]=await Promise.all([DB.clientes(""),DB.tarefas(),
+    DB.prospecNotas().catch(()=>[]),DB.abPedidos().catch(()=>[])]);
   // 🔍 caderninho de prospecção (26/11/2026): cada um só recebe as PRÓPRIAS
   // anotações do banco (RLS); head recebe as de todos
   E._prosNotas=pns||[];E._prosMinha={};E._prosUlt={};E._prosEquipe={};
@@ -9617,7 +9653,10 @@ async function telaClientes(){
   E._lanceiCli={};
   (ops||[]).forEach(t=>{if(t.id_cliente&&ehMeuNome(t.criado_por))E._lanceiCli[t.id_cliente]=true;});
   try{(await DB.clientesQueLancei()).forEach(id=>E._lanceiCli[id]=true);}catch(e){}
-  E.tarefas=(ops||[]).map(classificar);
+  // mini-aba (op.manterTarefas): a lista da tela aberta por baixo NÃO é trocada;
+  // as tarefas do cliente escolhido entram nela em qcMostrar (como inadVerTarefas)
+  E._qcTarefas=(ops||[]).map(classificar);
+  if(!op.manterTarefas)E.tarefas=E._qcTarefas;
   // ⛔ clientes IMPEDIDOS (Bruna, 22/10/2026): vem da data de queda informada
   // na tarefa — impedido enquanto a queda não chega; tarefa de impedimento
   // sem data = impedido sem previsão. Queda passada = impedimento caiu.
@@ -9645,6 +9684,14 @@ async function telaClientes(){
     const dono=String(t.assessor||"").trim();if(!dono)return;
     const del=(String(t.status_tarefa||"").match(/DELEGADA[^→]*→\s*(.+)$/)||[])[1];
     (E._assPorCli[t.id_cliente]=E._assPorCli[t.id_cliente]||new Set()).add(del?dono+" 🤝→ "+del.trim():dono);});
+  E._qcAt=Date.now();
+}
+async function telaClientes(){
+  qcFechar();   // 🔍 mini-aba fechada: aqui o card do cliente vive na própria tela
+  setNav("cli",E.perfil.head_sim?"Gestão de Clientes":"Buscar Clientes"); carregando();
+  E._fSit="TODOS";E._fReg="TODOS";E._fAtivo="TODOS";E._fSN="TODOS";E._fImp="TODOS";E._fUF="TODOS";E._fCid="TODOS";E._fPros="TODOS";E._fEcac="TODOS";E._clPag=0;E._clModo="cli";
+  if(E._fHead===undefined)E._fHead=escHead()||"TODOS";
+  try{await carregarBaseClientes();}catch(e){return erro(e.message);}
   const pill=(grupo,val,rot)=>`<button class="btn ${E["_f"+grupo]===val?"btp":"bts"} btsm" onclick="E._f${grupo}='${val}';E._clPag=0;desenhaClientes()">${rot}</button>`;
   ge("conteudo").innerHTML=`
     <div class="painel">
@@ -9937,8 +9984,23 @@ function prospecBadgeCli(c){
     if(eq.length)h+=` <span class="tag" style="background:#EFE7FD;color:#6B4FBF" title="anotações de prospecção de: ${esc([...new Set(eq.map(n=>n.autor))].join(", "))} — abra a ficha para ler">&#128269; ${eq.length} da equipe</span>`;}
   return h;
 }
+// Card (cabeçalho + caixa da ficha) de UM cliente na lista — a ficha em si é
+// montada por prepCliente(). Função própria desde 10/12/2026: a mini-aba da
+// busca rápida desenha exatamente o mesmo card (cópia fiel do que era inline).
+function cardClienteHTML(c){
+  const tag=c=>c.situacao==="PROSPECCAO"?'<span class="tag td2">&#128270; PROSPECÇÃO</span>'
+    :'<span class="tag tek">&#10003; CLIENTE</span>';
+  return `<details class="det" id="cd-${esc(c.id_cliente)}"><summary onclick="prepCliente('${esc(c.id_cliente)}')">
+      <div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">${esc(c.nome)} ${tag(c)}
+        ${ecacTagCli(c)}${E._temTarefa[c.id_cliente]?'<span class="tag tek">com tarefa</span>':'<span class="tag ti">sem tarefa ativa</span>'}${String(c.assessor_responsavel||"").trim()===""?'<span class="tag" style="background:var(--red);color:white">&#9888; sem responsável</span>':""}${(E._minhaQtd||{})[c.id_cliente]?`<span class="tag" style="background:var(--ice);color:var(--dani)">&#128100; ${E._minhaQtd[c.id_cliente]} sua(s)</span>`:""}${(E._impedCli||{})[c.id_cliente]?`<span class="tag" style="background:#7B0000;color:white" title="Cliente IMPEDIDO — pela data de queda informada na tarefa de MS Impedimento ou no cadastro">&#9940; impedido${E._impedCli[c.id_cliente].q!=="?"?" até "+brData(E._impedCli[c.id_cliente].q):" · sem data de queda"}</span>`:""}${c.grupo_dono?`<span class="tag" style="background:#FDEFE7;color:#B2502B" title="empresas do mesmo dono — grupo de ${esc(((E._cli||{})[c.grupo_dono]||{}).nome||c.grupo_dono)}">&#128101; mesmo dono</span>`:""}${prazoSNbadge(c)}${prospecBadgeCli(c)}${classeBadgeCli(c)}</div>
+      <div style="font-size:11px;color:var(--gray)">${docSpan(c.cnpj_cpf,"")} · ${esc(c.head||"—")}${c.vertical?" · "+esc(c.vertical):""}${c.regime?" · "+esc(c.regime):""}${(String(c.municipio||"").trim()||String(c.uf||"").trim())?" · &#128205; "+esc([String(c.municipio||"").trim(),String(c.uf||"").trim().toUpperCase()].filter(Boolean).join("/")):""}</div></div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
+        ${c.head?`<span class="tag tda">${esc(c.head)}</span>`:""}
+        ${(E._assPorCli&&E._assPorCli[c.id_cliente])?`<span class="tag" style="background:var(--gray-lt);color:var(--navy)" title="assessor(es) com as tarefas ativas deste cliente">&#128100; ${esc([...E._assPorCli[c.id_cliente]].sort().join(" · "))}</span>`:""}</div></summary>
+      <div style="padding:4px 12px 12px" id="cb-${esc(c.id_cliente)}"></div></details>`;
+}
 function desenhaClientes(){
-  const alvo=ge("cl-lista");if(!alvo)return;
+  const alvo=ge("cl-lista");if(!alvo){qcAtualizar();return;}
   // nos modos Por Operação/Por Assessor, mexer nos filtros de cima refaz a
   // MESMA lista (somando os filtros) em vez de voltar para a lista de clientes
   if(E._clModo==="op"&&ge("cl-opsel")?.value)return buscaPorOperacao();
@@ -9957,18 +10019,9 @@ function desenhaClientes(){
   if(E._fImp==="COM"){const kq=c=>{const q=((E._impedCli||{})[c.id_cliente]||{}).q||"9999";return q==="?"?"9998-12-31":q;};
     f=f.slice().sort((a,b)=>kq(a).localeCompare(kq(b)));}
   const PAG=60,fim=Math.min((E._clPag+1)*PAG,f.length);
-  const tag=c=>c.situacao==="PROSPECCAO"?'<span class="tag td2">&#128270; PROSPECÇÃO</span>'
-    :'<span class="tag tek">&#10003; CLIENTE</span>';
   const totMinhas=E._fAtivo==="MINHAS"?f.reduce((soma,c)=>soma+(E._minhaQtd[c.id_cliente]||0),0):0;
   alvo.innerHTML=`<p style="font-size:12px;color:var(--gray);margin-bottom:8px">${f.length} de ${E._clsTodos.length} cliente(s)${E._fAtivo==="MINHAS"?` · <b style="color:var(--navy)">${totMinhas} tarefa(s) ativas suas dentro deles</b>`:""}</p>`+
-    f.slice(0,fim).map(c=>`<details class="det" id="cd-${esc(c.id_cliente)}"><summary onclick="prepCliente('${esc(c.id_cliente)}')">
-      <div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">${esc(c.nome)} ${tag(c)}
-        ${ecacTagCli(c)}${E._temTarefa[c.id_cliente]?'<span class="tag tek">com tarefa</span>':'<span class="tag ti">sem tarefa ativa</span>'}${String(c.assessor_responsavel||"").trim()===""?'<span class="tag" style="background:var(--red);color:white">&#9888; sem responsável</span>':""}${(E._minhaQtd||{})[c.id_cliente]?`<span class="tag" style="background:var(--ice);color:var(--dani)">&#128100; ${E._minhaQtd[c.id_cliente]} sua(s)</span>`:""}${(E._impedCli||{})[c.id_cliente]?`<span class="tag" style="background:#7B0000;color:white" title="Cliente IMPEDIDO — pela data de queda informada na tarefa de MS Impedimento ou no cadastro">&#9940; impedido${E._impedCli[c.id_cliente].q!=="?"?" até "+brData(E._impedCli[c.id_cliente].q):" · sem data de queda"}</span>`:""}${c.grupo_dono?`<span class="tag" style="background:#FDEFE7;color:#B2502B" title="empresas do mesmo dono — grupo de ${esc(((E._cli||{})[c.grupo_dono]||{}).nome||c.grupo_dono)}">&#128101; mesmo dono</span>`:""}${prazoSNbadge(c)}${prospecBadgeCli(c)}${classeBadgeCli(c)}</div>
-      <div style="font-size:11px;color:var(--gray)">${docSpan(c.cnpj_cpf,"")} · ${esc(c.head||"—")}${c.vertical?" · "+esc(c.vertical):""}${c.regime?" · "+esc(c.regime):""}${(String(c.municipio||"").trim()||String(c.uf||"").trim())?" · &#128205; "+esc([String(c.municipio||"").trim(),String(c.uf||"").trim().toUpperCase()].filter(Boolean).join("/")):""}</div></div>
-      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px">
-        ${c.head?`<span class="tag tda">${esc(c.head)}</span>`:""}
-        ${(E._assPorCli&&E._assPorCli[c.id_cliente])?`<span class="tag" style="background:var(--gray-lt);color:var(--navy)" title="assessor(es) com as tarefas ativas deste cliente">&#128100; ${esc([...E._assPorCli[c.id_cliente]].sort().join(" · "))}</span>`:""}</div></summary>
-      <div style="padding:4px 12px 12px" id="cb-${esc(c.id_cliente)}"></div></details>`).join("")+
+    f.slice(0,fim).map(cardClienteHTML).join("")+
     (fim<f.length?`<div style="text-align:center;margin:10px 0"><button class="btn btp" onclick="E._clPag++;desenhaClientes()">Carregar mais ${Math.min(PAG,f.length-fim)} (faltam ${f.length-fim})</button></div>`:"");
   // 🎯 veio de um botão "abrir": expande o card direto (Eduarda, 01/12/2026)
   if(E._cliFoco){const idf=E._cliFoco;
@@ -12369,6 +12422,72 @@ async function abrirNotaRapida(idPre){
 // 🎯 "abrir" de verdade (Eduarda, 01/12/2026): em vez de largar na busca da
 // Gestão, vai para a tela já com o CARD do cliente expandido e rolado até ele
 function irParaCliente(id){E._cliFoco=id;telaClientes();}
+// ============== 🔍 BUSCA RÁPIDA DE CLIENTE (Bruna, 10/12/2026) ==============
+// Mini-aba lateral que abre de QUALQUER tela (botão 🔍 Cliente no topo ou
+// Ctrl/Cmd+F) com a MESMA ficha da Gestão de Clientes: reaproveita
+// carregarBaseClientes() + cardClienteHTML() + prepCliente() — nada duplicado.
+// Na própria Gestão de Clientes, escolher um cliente só expande o card na tela
+// (evita a mesma ficha em dois lugares com os mesmos ids).
+async function qcAbrir(forcar){
+  const p=ge("qc");if(!p)return;
+  p.classList.add("aberto");
+  const q=ge("qc-q");if(q){q.focus();if(q.value)q.select();}
+  const velho=!E._qcAt||(Date.now()-E._qcAt)>120000||!(E._clsTodos||[]).length;
+  if(forcar||velho){
+    ge("qc-res").innerHTML=`<div class="carregando"><div class="spin"></div></div>`;
+    try{await carregarBaseClientes({manterTarefas:true});}
+    catch(e){ge("qc-res").innerHTML=`<div class="vazio">&#9888; ${esc(e.message)}</div>`;return;}
+    if(forcar)toast("Clientes recarregados.","ok");
+    if(E._qcId&&(E._cli||{})[E._qcId]&&ge("qc-card").innerHTML)return qcMostrar(E._qcId);
+  }
+  qcBuscar();
+}
+function qcFechar(){const p=ge("qc");if(p)p.classList.remove("aberto");}
+function qcBuscar(){
+  const box=ge("qc-res");if(!box)return;
+  if(E._qcId&&ge("qc-card").innerHTML){box.innerHTML="";return;}   // ficha aberta: a lista fica guardada
+  const q=(ge("qc-q")?.value||"").trim();
+  if(q.length<2){box.innerHTML=`<div style="font-size:12px;color:var(--gray);padding:6px 2px">Digite 2+ letras do nome, o CNPJ ou o ID. A ficha abre aqui mesmo, sem sair da tela em que você está.</div>`;return;}
+  let f=filtraLocalClientes(E._clsTodos||[],q);
+  // 👥 mesmo dono — igual à Gestão de Clientes: achou uma do grupo, vêm todas
+  if(f.length){const gs=new Set(f.map(c=>c.grupo_dono).filter(Boolean));
+    if(gs.size){const ids=new Set(f.map(c=>c.id_cliente));
+      (E._clsTodos||[]).forEach(c=>{if(c.grupo_dono&&gs.has(c.grupo_dono)&&!ids.has(c.id_cliente)){f.push(c);ids.add(c.id_cliente);}});}}
+  const tag=c=>c.situacao==="PROSPECCAO"?'<span class="tag td2">&#128270; PROSPECÇÃO</span>':'<span class="tag tek">&#10003; CLIENTE</span>';
+  box.innerHTML=`<div style="font-size:11px;color:var(--gray);margin-bottom:4px">${f.length} encontrado(s)${f.length>30?" — mostrando 30, refine a busca":""}</div>`
+    +f.slice(0,30).map(c=>`<div class="linha-item" style="cursor:pointer;align-items:center;background:white;border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin-bottom:6px" onclick='qcMostrar(${JSON.stringify(c.id_cliente)})'>
+      <span style="min-width:0"><b style="color:var(--navy)">${esc(c.nome)}</b> ${tag(c)}${(E._impedCli||{})[c.id_cliente]?'<span class="tag" style="background:#7B0000;color:white">&#9940; impedido</span>':""}<br>
+        <span style="font-size:11px;color:var(--gray)">${esc(c.id_cliente)} · ${docSpan(c.cnpj_cpf,"sem doc")} · ${esc(c.head||"—")}${(E._temTarefa||{})[c.id_cliente]?" · com tarefa":""}</span></span>
+      <button class="btn btp btsm" style="flex:none">abrir</button></div>`).join("")
+    ||`<div class="vazio">Nenhum cliente com esse nome/CNPJ/ID.</div>`;
+}
+function qcMostrar(id){
+  const c=(E._cli||{})[id];if(!c)return;
+  // na própria Gestão de Clientes o card já está na tela: só expande lá
+  if(E.view==="cli"&&ge("cl-lista")){qcFechar();irParaCliente(id);return;}
+  E._qcId=id;E._cliFoco=null;
+  // as tarefas deste cliente entram em E.tarefas (como faz inadVerTarefas) para a
+  // ficha listá-las — sem trocar a lista da tela que está aberta por baixo
+  E.tarefas=E.tarefas||[];
+  (E._qcTarefas||[]).forEach(t=>{if(t.id_cliente===id&&!E.tarefas.find(x=>x.id_tarefa===t.id_tarefa))E.tarefas.push(t);});
+  ge("qc-res").innerHTML="";
+  ge("qc-card").innerHTML=`<div class="linha-acao" style="margin:0 0 8px;justify-content:space-between">
+      <button class="btn bts btsm" onclick="qcVoltar()">&#8592; Voltar à busca</button>
+      <button class="btn bts btsm" onclick='qcFechar();irParaCliente(${JSON.stringify(id)})' title="Vai para a tela Gestão de Clientes com este card aberto">&#127970; Abrir na Gestão de Clientes</button></div>`
+    +cardClienteHTML(c);
+  const d=ge("cd-"+id);if(d)d.open=true;
+  prepCliente(id);
+  const corpo=document.querySelector(".qc-corpo");if(corpo)corpo.scrollTop=0;
+}
+function qcVoltar(){E._qcId=null;ge("qc-card").innerHTML="";qcBuscar();const q=ge("qc-q");if(q)q.focus();}
+// chamado por desenhaClientes() quando a lista da Gestão NÃO está na tela: as
+// ações da ficha (salvar cadastro, converter, prazo do Simples, nota...) terminam
+// em desenhaClientes() — aqui elas redesenham a ficha aberta na mini-aba
+function qcAtualizar(){
+  const p=ge("qc");if(!p||!p.classList.contains("aberto")||!E._qcId)return;
+  if(!(E._cli||{})[E._qcId]){qcVoltar();return;}
+  qcMostrar(E._qcId);
+}
 function buscaNotaRapida(){
   const q=(ge("nr-q").value||"").trim();const box=ge("nr-res");
   if(q.length<2){box.innerHTML="";return;}
