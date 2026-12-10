@@ -2059,7 +2059,7 @@ function montarEscopo(){
   const box=ge("sb-escopo");if(!box)return;
   if(!E.perfil.head_sim){box.innerHTML="";return;}
   const on=!!E._soMinha;
-  box.innerHTML=`<button onclick="alternarEscopo()" title="Filtra Painel, Clientes, Diário, Previsão e Propostas (quem pediu = você) pela sua carteira"
+  box.innerHTML=`<button onclick="alternarEscopo()" title="Filtra pela sua carteira: Painel, Clientes, Diário, Previsão, Laudos, Franqueados, Propostas (quem pediu = você), Casos Encerrados, Cobrança, Comercial e Tarefas Fixas. Telas de gestão da equipe (Por Assessor, Agora, Capacidade, Relatório, Impacto) seguem gerais"
     style="width:100%;border:1.5px solid ${on?"var(--navy)":"var(--border)"};background:${on?"var(--navy)":"white"};color:${on?"white":"var(--gray)"};border-radius:20px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer">
     ${on?"&#128100; Vendo: MINHA carteira":"&#128101; Vendo: TODOS"} <span style="opacity:.7;font-weight:400">· trocar</span></button>`;
 }
@@ -9493,9 +9493,11 @@ async function telaCasos(){
   setNav("enc","Casos Encerrados"); carregando();
   let casos;try{casos=await DB.casos();}catch(e){return erro(e.message);}
   E._casos=casos||[];
-  const st={};["CONCLUÍDO","RENÚNCIA","PREJUDICADO","CANCELADO","MONITORAMENTO"].forEach(m=>st[m]=E._casos.filter(c=>c.motivo===m).length);
-  ge("conteudo").innerHTML=`<div class="sg">
-    <div class="sc"><div class="sl">Total</div><div class="sv">${E._casos.length}</div></div>
+  // 👤 escopo "minha carteira" (Bruna, 10/12/2026): medidores e seletor de head já na minha
+  const ehEsc=escHead();const base=ehEsc?E._casos.filter(c=>c.head===ehEsc):E._casos;
+  const st={};["CONCLUÍDO","RENÚNCIA","PREJUDICADO","CANCELADO","MONITORAMENTO"].forEach(m=>st[m]=base.filter(c=>c.motivo===m).length);
+  ge("conteudo").innerHTML=`${ehEsc?`<div style="font-size:11px;color:var(--navy);margin:-4px 0 8px">&#128100; Vendo só a <b>sua carteira</b> (escopo ligado na barra lateral — troque lá para ver todos).</div>`:""}<div class="sg">
+    <div class="sc"><div class="sl">Total</div><div class="sv">${base.length}</div></div>
     <div class="sc"><div class="sl">Concluídos</div><div class="sv green">${st["CONCLUÍDO"]||0}</div></div>
     <div class="sc"><div class="sl">Prejudicados</div><div class="sv amber">${st["PREJUDICADO"]||0}</div></div>
     <div class="sc"><div class="sl">Renúncias</div><div class="sv">${st["RENÚNCIA"]||0}</div></div>
@@ -9506,6 +9508,7 @@ async function telaCasos(){
     <select class="fsel" id="cs-h" onchange="filtraCasos()"><option value="">Todas heads</option><option>Danielly</option><option>Bruna</option><option>Eduarda</option></select>
     <select class="fsel" id="cs-o" onchange="filtraCasos()"><option value="dd">Mais recentes</option><option value="da">Mais antigos</option><option value="na">Empresa A-Z</option></select></div>
     <div id="cs-lista"></div>`;
+  if(ehEsc&&ge("cs-h"))ge("cs-h").value=ehEsc;
   filtraCasos();
 }
 function filtraCasos(){
@@ -10991,12 +10994,14 @@ async function telaCobranca(){
   setNav("bill","Cobrança do Mês"); carregando();
   let rows;try{rows=await DB.cobranca();}catch(e){return erro(e.message);}
   E._cob=rows||[];
-  const tb=E._cob.reduce((s,r)=>s+(parseFloat(r.valor_bruto)||0),0);
-  const tp=E._cob.filter(r=>r.status_pgto==="PAGO").reduce((s,r)=>s+(parseFloat(r.valor_bruto)||0),0);
-  const pen=E._cob.filter(r=>r.status_pgto==="PENDENTE").length,atr=E._cob.filter(r=>r.status_pgto==="ATRASADO").length;
+  // 👤 escopo "minha carteira" (Bruna, 10/12/2026): medidores e seletor de head já na minha
+  const ehEsc=escHead();const baseC=ehEsc?E._cob.filter(r=>String(r.head||"").includes(ehEsc)):E._cob;
+  const tb=baseC.reduce((s,r)=>s+(parseFloat(r.valor_bruto)||0),0);
+  const tp=baseC.filter(r=>r.status_pgto==="PAGO").reduce((s,r)=>s+(parseFloat(r.valor_bruto)||0),0);
+  const pen=baseC.filter(r=>r.status_pgto==="PENDENTE").length,atr=baseC.filter(r=>r.status_pgto==="ATRASADO").length;
   const fmt=v=>Number(v).toLocaleString("pt-BR",{minimumFractionDigits:2});
   const aba=E._cob[0]?E._cob[0].aba:"";
-  ge("conteudo").innerHTML=`<div class="painel" style="padding:8px 12px"><b>Aba: ${esc(aba||"—")}</b></div>
+  ge("conteudo").innerHTML=`${ehEsc?`<div style="font-size:11px;color:var(--navy);margin:-4px 0 8px">&#128100; Vendo só a <b>sua carteira</b> (escopo ligado na barra lateral — troque lá para ver todos).</div>`:""}<div class="painel" style="padding:8px 12px"><b>Aba: ${esc(aba||"—")}</b></div>
     <div class="sg">
     <div class="sc"><div class="sl">Total bruto</div><div class="sv pq">R$ ${fmt(tb)}</div></div>
     <div class="sc"><div class="sl">Recebido</div><div class="sv pq green">R$ ${fmt(tp)}</div></div>
@@ -11008,6 +11013,7 @@ async function telaCobranca(){
     <div class="painel" style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
     <thead><tr>${["Cliente","Produto","Tipo","Venc.","Valor","Status","Head"].map(x=>`<th style="text-align:left;padding:6px 8px;font-size:10px;color:var(--gray);border-bottom:2px solid var(--border)">${x}</th>`).join("")}</tr></thead>
     <tbody id="cb-corpo"></tbody></table></div>`;
+  if(ehEsc&&ge("cb-hd"))ge("cb-hd").value=ehEsc;
   desenhaCobranca();
 }
 function desenhaCobranca(){
@@ -11429,6 +11435,14 @@ async function telaComercial(){
   try{metas=await DB.metasMes(mesMetaDe(mes));}catch(e){}
   try{fechs=await DB.fechamentos();}catch(e){}
   try{props=await DB.propostas();}catch(e){}
+  // 👤 escopo "minha carteira" (Bruna, 10/12/2026): pagamentos da seção da head
+  // (secao_head do B.I./planilha) e propostas de clientes cuja head sou eu;
+  // metas por pessoa não mudam (são da pessoa, não da carteira)
+  const ehEsc=escHead();
+  if(ehEsc){
+    pags=(pags||[]).filter(p=>String(p.secao_head||"").trim()===ehEsc);
+    let hc={};try{(await DB.clientes("")).forEach(c=>{hc[c.id_cliente]=String(c.head||"").trim();});}catch(e){}
+    props=(props||[]).filter(p=>(p.id_cliente?hc[p.id_cliente]:loginDe(String(p.quem_pediu||"").trim()))===ehEsc);}
   const ehHead=!!E.perfil.head_sim,eu=E.perfil.nome_sistema;
   const degrausComercial=()=>{
     const pagoT=(pags||[]).filter(p=>p.status==="PAGO").reduce((s,p)=>s+(+p.valor_liquido||0),0);
@@ -11694,7 +11708,7 @@ async function telaComercial(){
       <div style="margin-top:9px;background:#FFF3DF;color:#8A5B00;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700">&#9888;&#65039; Vale <u>só para vendas a partir de 01/10/2026</u>. Vendas até 30/09/2026 seguem a taxa antiga.</div>
     </div>`;
   if(comTab==="calc"){
-    ge("conteudo").innerHTML=tabBar+`<div style="border:1px solid var(--border);border-radius:0 10px 10px 10px;background:#fff;padding:10px">
+    ge("conteudo").innerHTML=(ehEsc?`<div style="font-size:11px;color:var(--navy);margin:0 0 8px">&#128100; Vendo só a <b>sua carteira</b>: pagamentos da sua seção e propostas de clientes com a sua head (escopo ligado na barra lateral — troque lá para ver todos).</div>`:"")+tabBar+`<div style="border:1px solid var(--border);border-radius:0 10px 10px 10px;background:#fff;padding:10px">
       ${cardComoUsar}
       <iframe id="calc-frame" src="calculadora.html?v=${CALC_VER}" title="Calculadora de cartão" scrolling="no" style="width:100%;height:900px;border:0;border-radius:8px;background:#fff;display:block;overflow:hidden"></iframe>
     </div>`;
@@ -11704,7 +11718,7 @@ async function telaComercial(){
     try{if(localStorage.getItem("aviso_calc_out26")!=="1")avisoCalc=`<div id="aviso-calc" style="background:var(--green-lt);border:1px solid var(--green);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
       <div style="font-size:12.5px;color:#14532d">&#129518; <b>Novidade:</b> a <b>Calculadora de cartão</b> agora fica aqui no sistema — é só clicar na aba <b>Calculadora</b> (ao lado). Vale para vendas <b>a partir de 01/10/2026</b>.</div>
       <button class="btn btsm" onclick="try{localStorage.setItem('aviso_calc_out26','1')}catch(e){};var a=ge('aviso-calc');if(a)a.remove()">Entendi</button></div>`;}catch(e){}
-    ge("conteudo").innerHTML=tabBar+`<div style="border-top:2px solid var(--navy);padding-top:10px">`+avisoCalc+h+`</div>`;
+    ge("conteudo").innerHTML=(ehEsc?`<div style="font-size:11px;color:var(--navy);margin:0 0 8px">&#128100; Vendo só a <b>sua carteira</b>: pagamentos da sua seção e propostas de clientes com a sua head (escopo ligado na barra lateral — troque lá para ver todos).</div>`:"")+tabBar+`<div style="border-top:2px solid var(--navy);padding-top:10px">`+avisoCalc+h+`</div>`;
   }
 }
 async function coroarAgora(){
@@ -11719,11 +11733,13 @@ async function telaFixas(){
   let fx;try{fx=await DB.tarefasFixas();}catch(e){return erro(e.message);}
   E._fixas=fx||[];
   const podeTodas=E.perfil.head_sim||E.perfil.admin_sim;
-  const minhas=podeTodas?fx:(fx||[]).filter(f=>f.assessor===E.perfil.nome_sistema);
+  // 👤 escopo "minha carteira" (Bruna, 10/12/2026): só as fixas cuja head sou eu
+  const ehEsc=escHead();
+  const minhas=podeTodas?(ehEsc?(fx||[]).filter(f=>String(f.head_clientes||"").trim()===ehEsc):fx):(fx||[]).filter(f=>f.assessor===E.perfil.nome_sistema);
   const rot={DIARIA:"&#128197; Todo dia útil",MENSAL_1DIA_UTIL:"&#128197; 1º dia útil do mês",
     JANELA_FIM_MES:"&#128197; Janela de fim de mês (um cartão/dia útil, ~dia 18 a 27; o tempo é a meta diária)",
     SEMANAL_SEG:"Toda segunda",SEMANAL_TER:"Toda terça",SEMANAL_QUA:"Toda quarta",SEMANAL_QUI:"Toda quinta",SEMANAL_SEX:"Toda sexta"};
-  let h=`<div class="aviso info" style="margin-bottom:12px">&#128260; As tarefas fixas são criadas automaticamente às 7h pelo robô
+  let h=(ehEsc?`<div style="font-size:11px;color:var(--navy);margin:-4px 0 8px">&#128100; Vendo só a <b>sua carteira</b> (escopo ligado na barra lateral — troque lá para ver todos).</div>`:"")+`<div class="aviso info" style="margin-bottom:12px">&#128260; As tarefas fixas são criadas automaticamente às 7h pelo robô
     (ainda na planilha, durante o período de transição) — diárias todo dia útil, mensais no 1º dia útil.</div>`;
   h+=`<div class="painel"><div class="bloco-t">+ Nova tarefa fixa</div>
     <input class="fi" id="fx-tit" placeholder="Descrição (ex: Conferir pagamentos do dia)">
