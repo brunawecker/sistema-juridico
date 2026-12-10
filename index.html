@@ -2059,7 +2059,7 @@ function montarEscopo(){
   const box=ge("sb-escopo");if(!box)return;
   if(!E.perfil.head_sim){box.innerHTML="";return;}
   const on=!!E._soMinha;
-  box.innerHTML=`<button onclick="alternarEscopo()" title="Filtra Painel, Clientes, Diário e Previsão pela sua carteira"
+  box.innerHTML=`<button onclick="alternarEscopo()" title="Filtra Painel, Clientes, Diário, Previsão e Propostas (quem pediu = você) pela sua carteira"
     style="width:100%;border:1.5px solid ${on?"var(--navy)":"var(--border)"};background:${on?"var(--navy)":"white"};color:${on?"white":"var(--gray)"};border-radius:20px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer">
     ${on?"&#128100; Vendo: MINHA carteira":"&#128101; Vendo: TODOS"} <span style="opacity:.7;font-weight:400">· trocar</span></button>`;
 }
@@ -11062,6 +11062,7 @@ async function telaPropostas(){
         ${["Cliente Villela (carteira)","Franqueado","Indicação de Parceiro","T2 (SDRs Lauren)","Backoffice","Prospecção direta"].map(s=>`<option>${s}</option>`).join("")}</select>
       <button class="btn btp btsm" onclick="abrirProposta()">+ Lançar proposta</button>
       ${E.perfil.head_sim?`<button class="btn bts btsm" title="Propostas apagadas nos últimos 90 dias — restaure em um clique" onclick="abrirLixeiraProps()">&#128465; Lixeira</button>`:""}</div>
+    ${escHead()?`<div style="font-size:11px;color:var(--navy);margin:-6px 0 8px">&#128100; Vendo só as propostas que <b>você pediu</b> (escopo "minha carteira" ligado na barra lateral — troque lá para ver todas).</div>`:""}
     <div id="pp-lista"></div>`;
   Object.keys(_fl).forEach(k=>{const el=ge(k);if(el&&_fl[k]!==undefined)el.value=_fl[k];});
   desenhaProps();
@@ -11084,7 +11085,12 @@ function desenhaProps(){
   // filtro por pessoa (pedido da Bruna, 18/08/2026): vale quem é responsável
   // pela negociação OU quem pediu a proposta
   const daPessoa=(p,alvo)=>donoProp(p).toLowerCase()===alvo;
+  // 👤 escopo "Vendo: MINHA carteira" da barra lateral (Bruna, 10/12/2026):
+  // a head só vê as propostas em que QUEM PEDIU é ela — some do medidor e
+  // da lista o que as outras heads pediram
+  const escQP=escHead();
   const base=E._props.filter(p=>{
+    if(escQP&&loginDe(String(p.quem_pediu||"").trim())!==escQP)return false;
     if(!mi)return true;
     if(mi==="m")return daPessoa(p,meu);
     if(mi.indexOf("p:")===0)return daPessoa(p,mi.slice(2).trim().toLowerCase());
