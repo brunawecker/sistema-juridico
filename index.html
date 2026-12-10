@@ -278,7 +278,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 <!-- 🔍 BUSCA RÁPIDA DE CLIENTE (Bruna, 10/12/2026): mini-aba lateral, abre de qualquer tela -->
 <div class="qc" id="qc">
   <div class="qc-topo">
-    <input class="si" id="qc-q" placeholder="&#128269; Nome, CNPJ ou ID do cliente..." oninput="qcBuscar()" autocomplete="off" style="min-width:120px">
+    <input class="si" id="qc-q" placeholder="&#128269; Nome, CNPJ ou ID do cliente..." oninput="qcDigitou()" autocomplete="off" style="min-width:120px">
     <button class="btn bts btsm" onclick="qcAbrir(true)" title="Recarregar os dados dos clientes">&#8635;</button>
     <button class="btn bts btsm" onclick="qcFechar()" title="Fechar (Esc)">&#10005;</button>
   </div>
@@ -12516,6 +12516,9 @@ async function qcAbrir(forcar){
   qcBuscar();
 }
 function qcFechar(){const p=ge("qc");if(p)p.classList.remove("aberto");}
+// digitou no campo com uma ficha aberta: a ficha sai e a busca recomeça —
+// sem precisar de "Voltar à busca" (Bruna, 10/12/2026)
+function qcDigitou(){if(E._qcId){E._qcId=null;ge("qc-card").innerHTML="";}qcBuscar();}
 function qcBuscar(){
   const box=ge("qc-res");if(!box)return;
   if(E._qcId&&ge("qc-card").innerHTML){box.innerHTML="";return;}   // ficha aberta: a lista fica guardada
@@ -12551,6 +12554,9 @@ function qcMostrar(id){
   const d=ge("cd-"+id);if(d)d.open=true;
   prepCliente(id);
   const corpo=document.querySelector(".qc-corpo");if(corpo)corpo.scrollTop=0;
+  // cursor volta ao campo com o texto selecionado: é só digitar o próximo
+  // cliente (no celular não, para o teclado não cobrir a ficha)
+  const q=ge("qc-q");if(q&&window.innerWidth>820){q.focus();q.select();}
 }
 function qcVoltar(){E._qcId=null;ge("qc-card").innerHTML="";qcBuscar();const q=ge("qc-q");if(q)q.focus();}
 // chamado por desenhaClientes() quando a lista da Gestão NÃO está na tela: as
