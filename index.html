@@ -5429,7 +5429,13 @@ function levTextoProposta(){
   const L=E._lev;if(!L||(!L.sel.length&&!levPrfOn()))return "";
   if(!LEV_SUSPENSO)L.v.rfb_total=levTotalRFB();
   if(!L.sel.length)return levPrfLinha();   // só o PRF marcado
-  const o=levAplicaAjustes(ORC.orcar(L.sel,L.v)),F=ORC.fmt,Ls=[];
+  const o=levAplicaAjustes(ORC.orcar(L.sel,L.v));
+  const Ls=orcLinhasTexto(o,L.sel,L.v);
+  if(levPrfOn())Ls.push(levPrfLinha());
+  return Ls.join("\n");}
+// linhas do texto da proposta a partir de um orçamento (função pura desde
+// 10/12/2026 — usada pela tarefa e pelo "Precificar aqui" do Lançar Proposta)
+function orcLinhasTexto(o,sel,v){const F=ORC.fmt,Ls=[];
   o.blocos.forEach(b=>{
     if(b.alerta==="vermelho")return;
     const nome=(b.chave==="laudo"&&b.nome==="Laudo CAPAG")?"Laudo de capacidade de pagamento":b.nome;
@@ -5438,9 +5444,8 @@ function levTextoProposta(){
     else if(b.chave==="presc")Ls.push(`${nome}: entrada de ${F(b.valor)}; mensal de ${F(b.mensal)}; êxito de 20% sobre o que for extinto`);
     else if(b.exito)Ls.push(`${nome}: honorários no êxito (${b.chave==="cred"?"30% sobre os créditos recuperados":"10% da redução da entrada"})`);
     else Ls.push(`${nome}: ${ORC.pagTxt(b.pag,o.comBoleto)}`);});
-  if(!L.sel.includes("soex"))Ls.push("Êxito: "+ORC.pctTx(ORC.pctExito(L.v))+"% sobre o desconto obtido");
-  if(levPrfOn())Ls.push(levPrfLinha());
-  return Ls.join("\n");}
+  if(!sel.includes("soex"))Ls.push("Êxito: "+ORC.pctTx(ORC.pctExito(v))+"% sobre o desconto obtido");
+  return Ls;}
 function levCopiarProposta(){levCopia(levTextoProposta(),"Texto da proposta copiado — sem cifrão e sem memória de cálculo, pronto para colar.");}
 // ⚖ multi-processo (24/09/2026): lista de processos do card, com status,
 // destacar (vira card próprio) e mesclar (traz outro card p/ cá)
@@ -13852,7 +13857,7 @@ async function abrirProposta(){
   if(!E._clsTodos||!E._clsTodos.length){try{E._clsTodos=await DB.clientes("");E._cli={};E._clsTodos.forEach(c=>E._cli[c.id_cliente]=c);}catch(e){}}
   // lista sempre fresca: o aviso de duplicidade confere contra o que está no banco AGORA
   try{E._props=await DB.propostas()||[];}catch(e){E._props=E._props||[];}
-  E._prCli=null;E._prExtras=[];
+  E._prCli=null;E._prExtras=[];E._prOrc=null;
   const chk=(cls,lista)=>lista.map(x=>`<label style="font-size:12px;display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" class="${cls}" value="${esc(x)}"> ${esc(x)}</label>`).join("");
   const equipeOps=[...["Bruna","Danielly","Eduarda"],...OPERACIONAIS.filter(x=>!["Mateus"].includes(x)),"Mateus","Nicholas"];
   modal2("&#128221; Lançar proposta comercial","Conta como compromisso do dia",`
@@ -13877,6 +13882,10 @@ async function abrirProposta(){
     <div style="font-size:10.5px;color:var(--gray)">&#128100; "Quem pediu" precisa ser <b>quem vai conduzir a venda</b> — é para essa pessoa que contam a meta e o follow-up diário.</div>
     <div class="bloco-t" style="margin-top:8px">Produtos * <span style="font-weight:400;font-size:10px">(um ou mais)</span></div>
     <div>${chk("pr-prod",PROP_PRODUTOS)}</div>
+    <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn bts btsm" id="pr-orc-btn" onclick="prOrcToggle()">&#128176; Precificar aqui (opcional)</button>
+      <span style="font-size:10.5px;color:var(--gray)">mesmo motor de preços da tarefa — calcula e já preenche produtos, pagamento e condição</span></div>
+    <div id="pr-orc-w" style="display:none;margin-top:6px;background:#FBFAF5;border:1px solid #E6D9AE;border-radius:10px;padding:9px 11px"></div>
     <div class="bloco-t" style="margin-top:8px">Verticais *</div>
     <div>${chk("pr-vert",PROP_VERTICAIS)}</div>
     <div class="bloco-t" style="margin-top:8px">Valor e pagamento *</div>
@@ -13894,7 +13903,7 @@ async function abrirProposta(){
       <input class="fsel" id="pr-vmes" placeholder="0,00" style="width:100px">
       <label style="font-size:11px">pagamento em:</label><input type="date" class="fsel" id="pr-dpag"></div>
     <div style="font-size:10px;color:var(--gray)">É ESTE valor (não o total do contrato) que conta no "quanto entra no mês" e na cobertura da meta. Dá para ajustar depois na Negociação.</div>
-    <div class="bloco-t" style="margin-top:8px">&#128179; Condição do cartão <span style="font-weight:400;font-size:10px">(opcional — pode vir da Calculadora; edite à vontade)</span></div>
+    <div class="bloco-t" style="margin-top:8px">&#128179; Condição detalhada <span style="font-weight:400;font-size:10px">(opcional — vem da Calculadora de cartão ou do "Precificar aqui"; edite à vontade)</span></div>
     <textarea class="fta" id="pr-cardcond" style="min-height:52px" placeholder="Ex.: Cartão (empresa arca a taxa): 3x de R$ 3.333,33 · 6x de R$ 1.666,67 · Recorrente 12x de R$ 833,33">${E._calcCond?esc(E._calcCond.cond):""}</textarea>
     <div class="bloco-t" style="margin-top:8px">Origem e formato</div>
     <div class="linha-acao"><select class="fsel" id="pr-orig"><option value="">Veio de *</option>${["Cliente Villela (carteira)","Franqueado","Indicação de Parceiro","T2 (SDRs Lauren)","Backoffice","Prospecção direta"].map(x=>`<option>${x}</option>`).join("")}</select>
@@ -13906,6 +13915,95 @@ async function abrirProposta(){
       <label style="font-size:11px" title="Se já combinou a reunião de apresentação com o cliente, informe — vai para a agenda de quem conduz a venda">&#128197; Reunião de apresentação:</label><input type="date" class="fsel" id="pr-reuniao"></div>
     <textarea class="fta" id="pr-obs" style="margin-top:6px" placeholder="Observações (opcional)"></textarea>
     <button class="btn btp btw" style="margin-top:8px" onclick="umaVez(lancarProposta)">&#128221; Lançar proposta</button>`);
+}
+// ============ 💰 PRECIFICAR NO LANÇAR PROPOSTA (Bruna, 10/12/2026) ============
+// Atalho OPCIONAL: o mesmo motor ORC da tarefa, dentro do formulário — sem
+// ficha e sem gravar levantamento. "Usar nesta proposta" marca os produtos
+// correspondentes, preenche as formas de pagamento como ALTERNATIVAS (à vista /
+// cartão 12x / boleto quando a regra permite) e põe o texto na condição.
+// Ajustes de valor (Malu/Madu) continuam só na tarefa.
+const PR_ORC_MAPA={msmig:"MS MIGRAÇÃO",msimp:"MS IMPEDIMENTO",laudo:"LAUDO CAPAG",gar:"GARANTIAS",
+  liq:"ÊXITO TRANSAÇÃO",soex:"ÊXITO TRANSAÇÃO",cred:"TAX",mun:"HT MUNICIPAL",audcont:"CONTABILIZE"};
+function prOrcToggle(){const w=ge("pr-orc-w");if(!w)return;
+  const abrir=w.style.display==="none";w.style.display=abrir?"block":"none";
+  if(abrir){E._prOrc=E._prOrc||{sel:[],v:{}};prOrcDesenha();}}
+function prOrcTgl(k){const S=E._prOrc;if(!S)return;S.sel=S.sel.includes(k)?S.sel.filter(x=>x!==k):[...S.sel,k];prOrcDesenha();}
+function prOrcSet(id,val,tipo){const S=E._prOrc;if(!S)return;
+  if(tipo==="txt")S.v[id]=val;else if(tipo==="sel")S.v[id]=+val;
+  else if(tipo==="int")S.v[id]=val===""?null:(parseInt(String(val).replace(/\D/g,""),10)||0);
+  else S.v[id]=val===""?null:numBR(val);}
+function prOrcDesenha(){
+  const box=ge("pr-orc-w"),S=E._prOrc;if(!box||!S)return;const F=ORC.fmt;
+  const temFixo=S.sel.some(k=>LEV_PRODUTOS.find(p=>p.k===k).fixo),temSoEx=S.sel.includes("soex");
+  const prods=LEV_PRODUTOS.map(p=>{const on=S.sel.includes(p.k);
+    const off=(p.exclusivo&&temFixo&&!on)||(p.fixo&&temSoEx&&!on);
+    return `<div onclick="${off?"":`prOrcTgl('${p.k}')`}" title="${esc(p.d)}" style="border:1.5px solid ${on?"var(--navy)":"var(--border)"};background:${on?"var(--ice)":"white"};border-radius:9px;padding:6px 8px;cursor:${off?"default":"pointer"};opacity:${off?".38":"1"};font-size:11.5px;font-weight:700;color:${on?"var(--navy)":"var(--text)"}">${on?"✓ ":""}${p.n}</div>`;}).join("");
+  let vis=LEV_PRE_CAMPOS.filter(c=>c.p.some(p=>S.sel.includes(p)));
+  if(S.sel.length&&!S.sel.includes("laudo")&&!S.sel.includes("soex")&&!vis.some(c=>c.id==="desconto_projetado"))
+    vis=vis.concat([Object.assign({},LEV_PRE_CAMPOS.find(c=>c.id==="desconto_projetado"),{opc:true})]);
+  if(S.sel.length&&!vis.some(c=>c.id==="exito_pct_caso"))vis=vis.concat([LEV_PRE_CAMPOS.find(c=>c.id==="exito_pct_caso")]);
+  // êxito do contrato sugerido do cadastro do cliente escolhido (mesma regra da tarefa)
+  if(S.v.exito_pct_caso==null&&E._prCli){let cp=parseFloat(String(E._prCli.exito_pct||"").replace("%","").replace(",","."));
+    if(cp>0&&cp<1)cp=Math.round(cp*1000)/10;if(cp>0&&cp<=100)S.v.exito_pct_caso=cp;}
+  vis.filter(c=>c.tipo==="sel").forEach(c=>{if(S.v[c.id]==null)S.v[c.id]=+c.ops[0][0];});
+  const campos=!vis.length?`<div style="color:var(--gray);font-size:11.5px;padding:6px 0">Marque um produto acima.</div>`
+    :`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">`+vis.map(c=>{
+      const rot=`<div style="font-size:11px;font-weight:700;margin-bottom:2px">${c.r}${c.opc?' <span style="font-weight:400;color:var(--gray)">(opcional)</span>':""}</div>`;
+      if(c.tipo==="sel")return `<div>${rot}<select class="fsel" style="margin:0;width:100%" onchange="prOrcSet('${c.id}',this.value,'sel');prOrcDesenha()">${c.ops.map(x2=>`<option value="${x2[0]}" ${S.v[c.id]==x2[0]?"selected":""}>${x2[1]}</option>`).join("")}</select></div>`;
+      if(c.tipo==="txt")return `<div style="grid-column:1/-1">${rot}<textarea class="fta" rows="2" oninput="prOrcSet('${c.id}',this.value,'txt')" onblur="prOrcDesenha()">${esc(String(S.v[c.id]||""))}</textarea></div>`;
+      const v=S.v[c.id];
+      return `<div>${rot}<input class="fi" style="margin:0" inputmode="decimal" placeholder="${c.tipo==="int"?"0":"0,00"}" value="${v==null?"":(c.tipo==="int"?String(v):F(v))}" oninput="prOrcSet('${c.id}',this.value,'${c.tipo||""}')" onblur="prOrcDesenha()">
+        <div style="font-size:10px;color:var(--gray)">${c.id==="rfb_total"?"soma dos débitos na Receita (e-CAC)":esc(c.o)}</div></div>`;}).join("")+`</div>`;
+  let res="";
+  if(S.sel.length){
+    const o=ORC.orcar(S.sel,S.v);E._prOrcO=o;
+    res=o.blocos.map(b=>{
+      const cor={verde:"var(--green)",amarelo:"var(--amber)",vermelho:"var(--red)"}[b.alerta];
+      const pill={verde:"",amarelo:`<span class="tag td2">requer aprovação de ${ORC.P.APROVADORES}</span>`,vermelho:`<span class="tag ti">bloqueado</span>`}[b.alerta];
+      let linha="";
+      if(b.alerta==="vermelho")linha=`<div style="font-size:11.5px;color:var(--red)">${b.msg}</div>`;
+      else if(b.chave==="soex")linha=`<b style="font-family:'DM Mono',monospace">${F(b.valor)}</b> à vista no êxito · ou até 12x de <b>${F(b.soCartao)}</b> no cartão`;
+      else if(b.exito)linha=`estimativa <b style="font-family:'DM Mono',monospace">${F(b.valor)}</b> — cobrado no êxito`;
+      else linha=`<b style="font-family:'DM Mono',monospace">${F(b.valor)}</b> à vista${b.chave==="gar"?" (entrada)":""} · 12x de <b>${F(b.pag.cartao)}</b> no cartão${o.comBoleto?` · boleto 3x de <b>${F(b.pag.b3)}</b> ou 6x de <b>${F(b.pag.b6)}</b>`:""}${b.mensal!=null?`<br>mensal de <b>${F(b.mensal)}</b>${b.meses?" por "+b.meses+" meses":" + êxito de 20% sobre o extinto"}`:""}`;
+      if(b.alerta==="amarelo"&&b.msg)linha+=`<div style="font-size:11px;color:#7F6000">${b.msg}</div>`;
+      return `<div style="border-left:3px solid ${cor};padding:5px 9px;margin-top:6px;background:white;border-radius:0 8px 8px 0;font-size:12px"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><b>${b.nome}</b>${pill}</div>${linha}</div>`;}).join("");
+    const soEx=S.sel.includes("soex")?(o.blocos.find(b=>b.chave==="soex")||{}).valor:null;
+    res+=`<div style="margin-top:8px;background:linear-gradient(135deg,var(--dani),var(--navy));color:white;border-radius:9px;padding:8px 11px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:12px">
+      <div><div style="font-size:9px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Investimento fixo à vista</div><div style="font-size:16px;font-family:'DM Mono',monospace">${o.totalFixo>0?F(o.totalFixo):"—"}</div></div>
+      <div><div style="font-size:9px;font-weight:700;letter-spacing:.07em;opacity:.8;text-transform:uppercase">Êxito estimado</div><div style="font-size:16px;font-family:'DM Mono',monospace">${soEx!=null?F(soEx):(o.exito.valor!=null?F(o.exito.valor):ORC.pctTx(ORC.pctExito(S.v))+"% s/ desconto")}</div></div>
+      <button type="button" class="btn" style="background:white;color:var(--dani);padding:6px 11px;font-size:12px" onclick="prOrcUsar()">&#10003; Usar nesta proposta</button></div>
+    ${!o.comBoleto&&!(S.sel.length===1&&S.sel[0]==="soex")?`<div style="font-size:10.5px;color:var(--gray);margin-top:4px">💳 Honorários fixos até R$ 50.000,00: à vista ou cartão em 12x — boleto parcelado só acima disso.</div>`:""}`;}
+  box.innerHTML=`<div style="font-size:11px;color:#7F6000;margin-bottom:6px">Marque os produtos e preencha os números (e-CAC/Regularize). Amarelo = requer aprovação; vermelho = falta dado. Nada é gravado até você clicar em <b>Usar nesta proposta</b>.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px">${prods}</div>${campos}${res}`;}
+function prOrcUsar(){
+  const S=E._prOrc;if(!S||!S.sel.length){toast("Marque ao menos um produto na precificação.","erro");return;}
+  const o=ORC.orcar(S.sel,S.v);
+  const verm=o.blocos.filter(b=>b.alerta==="vermelho");
+  if(verm.length){toast("Falta dado em: "+verm.map(b=>b.nome).join(", ")+" — preencha antes de usar.","erro");return;}
+  // 1) produtos da proposta
+  const semMapa=[];const marcar=new Set();
+  S.sel.forEach(k=>{const m=PR_ORC_MAPA[k];if(m)marcar.add(m);else semMapa.push((LEV_PRODUTOS.find(p=>p.k===k)||{}).n||k);});
+  document.querySelectorAll(".pr-prod").forEach(cb=>{if(marcar.has(cb.value))cb.checked=true;});
+  // 2) formas de pagamento como ALTERNATIVAS (cliente escolhe uma)
+  const F2=v=>(+v||0).toLocaleString("pt-BR",{minimumFractionDigits:2});
+  const soex=o.blocos.find(b=>b.chave==="soex");
+  const base=o.totalFixo>0?o.totalFixo:(soex?soex.valor:0);
+  if(base>0){
+    const rOu=document.querySelector('input[name="pr-modo"][value="ou"]');if(rOu)rOu.checked=true;
+    const liga=(id,on,val,x)=>{const c=ge("pg-"+id),w=ge("pgw-"+id);if(!c)return;c.checked=on;if(w)w.style.display=on?"inline-flex":"none";
+      if(on){ge("pgv-"+id).value=F2(val);const xi=ge("pgx-"+id);if(xi&&x)xi.value=x;}};
+    liga("entrada",false);liga("vista",true,base);
+    liga("cartao",true,o.totalFixo>0?ORC.r2(base*ORC.P.CARTAO_FATOR):ORC.r2(soex.soCartao*12),12);
+    liga("boleto",o.totalFixo>0&&o.comBoleto,ORC.r2(base*ORC.P.BOL6_FATOR),6);
+    somaProposta();}
+  // 3) texto da condição (vai junto da condição de pagamento da proposta)
+  const txt="Precificação do sistema — "+orcLinhasTexto(o,S.sel,S.v).join(" · ");
+  const ta=ge("pr-cardcond");if(ta)ta.value=txt;
+  const aviso=[];
+  if(semMapa.length)aviso.push("marque à mão o produto: "+semMapa.join(", "));
+  if(!(base>0))aviso.push("só êxito/estimativa — informe a forma de pagamento à mão");
+  if(o.blocos.some(b=>b.alerta==="amarelo"))aviso.push("há item amarelo: precisa da aprovação de "+ORC.P.APROVADORES);
+  toast("✓ Proposta preenchida pela precificação"+(aviso.length?" — "+aviso.join("; "):"")+". Confira e ajuste à vontade.","ok");
 }
 function buscaPrCli(){
   const q=(ge("pr-q").value||"").trim();const box=ge("pr-res");
