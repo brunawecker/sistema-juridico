@@ -2718,6 +2718,49 @@ function pddAgrupaBoletos(arr){ // 1 linha por CLIENTE (a planilha repete parcel
     o.n++;o.tot+=(+b.valor||0);if(b.venc<o.vMin)o.vMin=b.venc;
     if(!o.id_tarefa&&b.id_tarefa)o.id_tarefa=b.id_tarefa;if(!o.id_cliente&&b.id_cliente)o.id_cliente=b.id_cliente;});
   return Object.values(g).sort((a,b)=>b.tot-a.tot);}
+// ---------- 📝 anotação do Rentabilizar (Bruna, 10/12/2026) ----------
+// Caderninho (prospeccao_notas) com etiquetas próprias: a ÚLTIMA etiqueta 💰 do
+// cliente manda — "rever em" (até a data) e "descartado" tiram da lista de
+// ataque; "voltou à lista" desfaz. Só anotar não muda a lista.
+const RENT_ST={ANOT:"💰 Rentabilizar — anotação",REVER:"💰 Rentabilizar — rever em",
+  DESC:"💰 Rentabilizar — descartado",VOLTA:"💰 Rentabilizar — voltou à lista"};
+function rentUltima(id,notas){   // notas vêm da mais nova para a mais antiga
+  return (notas||[]).find(n=>n.id_cliente===id&&String(n.status||"").startsWith("💰 Rentabilizar"))||null;}
+function rentAnotar(id,nome){
+  E._rentId=id;
+  modal2("📝 Anotar — Rentabilizar",esc(nome||((E._cli||{})[id]||{}).nome||id)+" · a anotação fica no caderninho e na ficha do cliente",`
+    <textarea class="fta" id="rent-tx" rows="3" placeholder="O que foi feito / combinado (ex.: liguei, sócio pediu retorno em janeiro)..."></textarea>
+    <div style="background:var(--ice);border-radius:9px;padding:8px 10px;margin-top:8px;font-size:12px">
+      <b>O cliente continua na lista?</b>
+      <div class="linha-acao" style="margin-top:6px">
+        <button class="btn btp btsm" onclick="rentSalvar('ANOT')">📝 Só anotar — continua na lista</button></div>
+      <div class="linha-acao" style="margin-top:6px;align-items:center">
+        <button class="btn bts btsm" onclick="rentSalvar('REVER')">⏸ Tirar da lista até</button>
+        <input type="date" class="fsel" id="rent-dt" value="${somaDiasUteis(new Date(),5).toISOString().slice(0,10)}" style="max-width:160px">
+        <span style="font-size:10.5px;color:var(--gray)">volta sozinho nessa data, se ainda não tiver proposta</span></div>
+      <div class="linha-acao" style="margin-top:6px">
+        <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="rentSalvar('DESC')">🚫 Descartar — sai de vez</button>
+        <span style="font-size:10.5px;color:var(--gray)">exige a justificativa no texto acima; dá para voltar depois</span></div></div>`);
+  setTimeout(()=>{const t=ge("rent-tx");if(t)t.focus();},50);}
+async function rentSalvar(modo){
+  const id=E._rentId;if(!id)return;
+  const tx=((ge("rent-tx")||{}).value||"").trim();
+  const dt=((ge("rent-dt")||{}).value||"").slice(0,10);
+  if(modo==="DESC"&&!tx){toast("Escreva a justificativa do descarte.","erro");return;}
+  if(modo==="REVER"&&!/^\d{4}-\d{2}-\d{2}$/.test(dt)){toast("Escolha a data para rever.","erro");return;}
+  if(modo==="REVER"&&dt<=hojeISO()){toast("A data para rever tem que ser depois de hoje.","erro");return;}
+  if(modo==="ANOT"&&!tx){toast("Escreva a anotação.","erro");return;}
+  const n={id_cliente:id,autor:E.perfil.nome_sistema,status:RENT_ST[modo],texto:tx,voltar_em:modo==="REVER"?dt:null};
+  try{await DB.prospecNotaAdd(n);}catch(e){toast("Erro: "+e.message,"erro");return;}
+  delete DB._memo.prospec;fecharModal2();
+  toast(modo==="ANOT"?"Anotado — o cliente continua na lista.":modo==="REVER"?"Anotado — o cliente volta à lista em "+brData(dt)+".":"Descartado — fica na linha dos descartados, dá para voltar.","ok");
+  if(E.view==="central")telaCentral();}
+async function rentVoltar(id,nome){
+  if(!confirm(`Voltar "${nome||((E._cli||{})[id]||{}).nome||id}" para a lista do Rentabilizar agora?`))return;
+  try{await DB.prospecNotaAdd({id_cliente:id,autor:E.perfil.nome_sistema,status:RENT_ST.VOLTA,texto:"",voltar_em:null});}
+  catch(e){toast("Erro: "+e.message,"erro");return;}
+  delete DB._memo.prospec;toast("De volta à lista.","ok");
+  if(E.view==="central")telaCentral();}
 // ---------- bloco da HEAD na Central (régua completa — Bruna, 01/12) ----------
 function montaPlanoHead(eu,props,cls,hd,marcas,extra){
   const F=fmtR$,hjISO=hojeISO();
@@ -2730,15 +2773,31 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
   // fechadas recentes p/ conferir o PI no financeiro
   const pe=(hd&&hd.pe_sem_pi)||[];
   if(pe.length){
-    const peSem=pe.filter(c=>!c.prop&&!c.fechada_rec);
+    // 📝 anotação da head pelo próprio bloco (Bruna, 10/12/2026): "rever em" tira
+    // o cliente da lista até a data; "descartado" tira de vez (com justificativa);
+    // os dois ficam numa linha discreta com ↩ voltar. Vive no caderninho
+    // (prospeccao_notas) — aparece também na ficha do cliente.
+    const rentDe=c=>rentUltima(c.id_cliente,(extra||{}).notas);
+    const rentFora=c=>{const n=rentDe(c);if(!n)return "";
+      if(n.status===RENT_ST.DESC)return "DESC";
+      if(n.status===RENT_ST.REVER&&String(n.voltar_em||"").slice(0,10)>=hjISO)return "ADI";return "";};
+    const peSem=pe.filter(c=>!c.prop&&!c.fechada_rec&&!rentFora(c));
+    const peAdi=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="ADI");
+    const peDesc=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="DESC");
     const peCom=pe.filter(c=>c.prop);
     const peFec=pe.filter(c=>c.fechada_rec&&!c.prop);
     // lista COMPLETA numa área rolável (Bruna, 01/12: "não consigo ver os 'e mais 8'")
     const liSem=peSem.length?`<div style="max-height:230px;overflow:auto;border:1px dashed var(--border);border-radius:8px;padding:4px 8px;margin-top:4px">`
       +peSem.map(c=>`<div style="font-size:12px;margin-top:2px">🎯 <b>${esc(c.nome)}</b>${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}${String(c.acao||"").trim()?` <span style="color:var(--gray);font-size:11px">— ${esc(c.acao)}</span>`:""}
       <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button>
-      <button class="btn bts btsm" style="padding:2px 7px" title="registrar a nota ali mesmo, sem sair da Central" onclick='abrirNotaRapida(${JSON.stringify(c.id_cliente)})'>📝 anotar</button></div>`).join("")
+      <button class="btn bts btsm" style="padding:2px 7px" title="anotar ali mesmo — e, se quiser, tirar da lista até uma data ou descartar com justificativa" onclick='rentAnotar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>📝 anotar</button>
+      ${(()=>{const n=rentDe(c);return n&&String(n.texto||"").trim()?`<div style="font-size:11px;color:#6B4FBF;margin-left:18px">📝 ${brData(String(n.criado||"").slice(0,10))}: ${esc(String(n.texto).slice(0,110))}${String(n.texto).length>110?"…":""}</div>`:"";})()}</div>`).join("")
       +`</div><div style="font-size:10.5px;color:var(--gray)">⇅ a lista rola — estão os ${peSem.length} sem proposta, do mais recente para o mais antigo</div>`:"";
+    const liRent=(peAdi.length||peDesc.length)?`<details style="margin-top:5px"><summary style="cursor:pointer;font-size:11.5px;color:var(--gray)">⏸ ${peAdi.length} adiado(s) · 🚫 ${peDesc.length} descartado(s) — fora da lista por anotação sua (toque para ver)</summary>
+      ${peAdi.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">⏸ <b>${esc(c.nome)}</b> — volta em <b>${brData(String(n.voltar_em||"").slice(0,10))}</b>${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
+        <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar agora</button></div>`;}).join("")}
+      ${peDesc.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">🚫 <b>${esc(c.nome)}</b> — descartado em ${brData(String(n.criado||"").slice(0,10))}${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
+        <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar à lista</button></div>`;}).join("")}</details>`:"";
     const liCom=peCom.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">⏳ Já têm proposta andando (${peCom.length})</b> — acompanhar, não relançar:`
       +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
         <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirNegociacao(${JSON.stringify(c.prop.id)})'>abrir</button></div>`).join("")+`</div>`:"";
@@ -2746,7 +2805,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>
         <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button></div>`).join("")+`</div>`:"";
     acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
-      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liCom+liFec,
+      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liRent+liCom+liFec,
       why:`Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — para contar na linha HEADS, conduza sem apoio${({Bruna:" · alvo de dezembro: 4 conversões",Danielly:" · alvo de dezembro: 3 conversões",Eduarda:" · alvo de dezembro: 17 conversões"})[eu]||""}. Depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.`,
       bt:""});}
   // 2) 💳 negócio ganho sem pagar (da própria rua)
@@ -7719,8 +7778,8 @@ async function telaCentral(){
   // assessores), boletos sem tarefa (cobrança é da head), reserva vencida,
   // paradas, caminho ticket, ativos sem cuidado e o diário do Nicholas
   E._pddData=null;
-  try{const [hdD,marcasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas()]);
-    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{metaH:metaJanelaDe("HEADS",0),pagoH:pagoHeads,pagoMeu});
+  try{const [hdD,marcasH,notasH]=await Promise.all([DB.planoHead(eu),DB.planoMarcas(),DB.prospecNotas().catch(()=>[])]);
+    E._pddData=montaPlanoHead(eu,props,cls,hdD,marcasH,{metaH:metaJanelaDe("HEADS",0),pagoH:pagoHeads,pagoMeu,notas:notasH});
   }catch(e){}
   // 🧠 aprendizado do follow-up: cada head vê só a si; admin vê as três
   const fuAp={};(tm||[]).forEach(r=>{if(String(r.texto||"").indexOf("📞 Follow-up")<0)return;
