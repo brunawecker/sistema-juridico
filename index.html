@@ -995,6 +995,8 @@ const S = {
   async franqSolicListar(){return okS(await supa.rpc("franq_solic_listar"))||[];},
   async franqResponder(id,st,resp,anexoCam,anexoNome){okS(await supa.rpc("franq_responder",{p_id:id,p_status:st,p_resposta:resp||"",p_anexo_caminho:anexoCam||null,p_anexo_nome:anexoNome||null}));return{ok:true};},
   async franqDevolver(id,tipo,txt){return okS(await supa.rpc("franq_solic_devolver",{p_id:id,p_tipo:tipo,p_texto:txt||""}));},
+  // 💬 complemento DEPOIS da entrega (texto e/ou arquivo) — sql/203
+  async franqComplementar(id,txt,cam,nome){return okS(await supa.rpc("franq_complementar",{p_id:id,p_texto:txt||"",p_anexo_caminho:cam||null,p_anexo_nome:nome||null}));},
   async franqInfoResponder(id,txt,cam,nome){return okS(await supa.rpc("franq_info_responder",{p_id:id,p_texto:txt||"",p_anexo_caminho:cam||null,p_anexo_nome:nome||null}));},
   async franqSolicPorTarefa(idTar){return okS(await supa.rpc("franq_solic_por_tarefa",{p_tarefa_id:idTar}))||[];},
   async franqSetVerParecer(id,ver){okS(await supa.rpc("franq_set_ver_parecer",{p_id:id,p_ver:!!ver}));return{ok:true};},
@@ -1840,7 +1842,7 @@ async function portalLista(){
   if(E.franq&&E.franq._preview){const hj=new Date().toISOString();
     data=[{status:"NOVA",tipo:"PARECER",empresa:"PADARIA EXEMPLO LTDA",cnpj:"12345678000199",criado:hj,descricao:"Cliente quer saber se consegue recuperar créditos dos últimos 5 anos.",resposta:null},
       {status:"EM_ANALISE",tipo:"PROPOSTA",empresa:"MERCADO MODELO ME",cnpj:null,criado:hj,descricao:"Interessado na tese do PIS/COFINS — pediu proposta.",resposta:null},
-      {status:"RESPONDIDA",tipo:"PARECER",empresa:"AUTO PEÇAS FICTÍCIA",cnpj:null,criado:hj,descricao:"Dúvida sobre mudança de regime tributário.",resposta:"Parecer favorável — os detalhes foram ao seu contato no jurídico.",resp_anexo_caminho:"__exemplo__",resp_anexo_nome:"parecer_final.pdf"},
+      {status:"RESPONDIDA",tipo:"PARECER",empresa:"AUTO PEÇAS FICTÍCIA",cnpj:null,criado:hj,descricao:"Dúvida sobre mudança de regime tributário.",resposta:"Parecer favorável — os detalhes foram ao seu contato no jurídico.",resp_anexo_caminho:"__exemplo__",resp_anexo_nome:"parecer_final.pdf",complementos:[{texto:"Segue também a planilha com a simulação das parcelas.",anexo_caminho:"__exemplo__",anexo_nome:"simulacao.xlsx",criado:hj}]},
       {status:"RECUSADA",tipo:"PROPOSTA",empresa:"EXEMPLO RECUSADO SA",cnpj:null,criado:hj,descricao:"Pedido fora do escopo tributário.",resposta:"Fora do escopo do jurídico — encaminhar ao comercial."}];}
   else{const r=await supa.rpc("franq_minhas",E.franq&&E.franq._verComo?{p_franq_id:E.franq.id}:{});data=r.data;error=r.error;}
   if(error){el.innerHTML=`<div class="vazio">${esc(error.message)}</div>`;return;}
@@ -1858,6 +1860,7 @@ async function portalLista(){
           <input type="time" class="fsel" id="pfr-h-${s.id}">
           <button class="btn btp btsm" onclick="pfReuSalvar(${s.id})">Salvar</button></span></div>`:""}
       ${s.resposta?`<div style="font-size:12px;background:var(--dani-lt);border-radius:8px;padding:6px 9px"><b>Resposta do jurídico:</b> ${esc(s.resposta)}</div>`:""}
+      ${(Array.isArray(s.complementos)?s.complementos:[]).map(c=>`<div style="font-size:12px;background:#EEF3F9;border-radius:8px;padding:6px 9px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:160px"><b>Complemento do jurídico${c.criado?" ("+new Date(c.criado).toLocaleDateString("pt-BR")+")":""}:</b> ${esc(c.texto||"")}</span>${c.anexo_caminho?`<button class="btn btp btsm" onclick='pfAbrirAnexo(${JSON.stringify(c.anexo_caminho)})'>&#128206; Baixar ${esc(c.anexo_nome||"o arquivo")}</button>`:""}</div>`).join("")}
       ${s.info_resposta?`<div style="font-size:12px;background:var(--gray-lt);border-radius:8px;padding:6px 9px"><b>Sua resposta${s.info_resposta_em?" ("+new Date(s.info_resposta_em).toLocaleDateString("pt-BR")+")":""}:</b> ${esc(s.info_resposta)}${s.info_anexo_nome?` · &#128206; ${esc(s.info_anexo_nome)}`:""}</div>`:""}
       ${(s.id&&s.status==="FALTA_INFO"&&!(E.franq&&(E.franq._preview||E.franq._verComo)))?`
       <div style="width:100%;background:#fff7e6;border:1px solid var(--amber);border-radius:9px;padding:8px 10px">
@@ -3610,6 +3613,16 @@ function desenharCard(t,hist){
         <input type="file" id="par-file" style="font-size:12px;max-width:100%;margin-bottom:7px">
         <button class="btn btp btsm" onclick="enviarParecerFranq()">&#128228; Enviar parecer e concluir</button>
       </div></div>`;
+    // 💬 depois de entregue: comentário e/ou arquivo a mais (Bruna, 10/12/2026)
+    if(solComplPode(E._parecerSol))
+      h+=`<div class="bloco"><div class="bloco-t">&#128172; Complementar a resposta ao franqueado</div>
+        <div style="background:#EEF3F9;border:1px solid #C9D8EA;border-radius:9px;padding:10px 12px">
+          <div style="font-size:12px;color:var(--gray);margin-bottom:7px">O pedido já foi entregue. Se quiser acrescentar um comentário ou mais um arquivo, o franqueado vê no portal, abaixo da resposta. O arquivo entra nos documentos do cliente e tudo fica no histórico desta tarefa.</div>
+          <textarea class="fi" id="compl-txt" rows="2" placeholder="Comentário ao franqueado"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+            <input type="file" id="compl-file" style="font-size:12px;flex:1;min-width:180px">
+            <button class="btn btg btsm" onclick="enviarComplCard()">&#128172; Enviar complemento</button></div>
+        </div></div>`;
   }
   // concluir
   h+=`<div class="bloco"><div class="bloco-t">Atualizar / concluir</div><div class="linha-acao">
@@ -8957,7 +8970,8 @@ async function telaFranqueados(){
         ${s.info_resposta?`<br><span style="font-size:11px;color:var(--navy)">&#8617; o franqueado respondeu${s.info_resposta_em?" em "+new Date(s.info_resposta_em).toLocaleDateString("pt-BR"):""}: ${esc(s.info_resposta)}</span>`:""}
         ${s.info_anexo_caminho?`<br><a style="font-size:11px;color:var(--navy);cursor:pointer;text-decoration:underline" onclick='abrirDoc(${JSON.stringify(s.info_anexo_caminho)})'>&#128206; anexo do franqueado: ${esc(s.info_anexo_nome||"arquivo")}</a>`:""}
         ${s.resp_anexo_caminho?`<br><a style="font-size:11px;color:var(--green);cursor:pointer;text-decoration:underline" onclick='abrirDoc(${JSON.stringify(s.resp_anexo_caminho)})'>&#128206; parecer enviado: ${esc(s.resp_anexo_nome||"anexo")}</a>`:""}
-        ${s.resp_anexo_caminho?anexoExcecaoHTML(s):""}</span>
+        ${s.resp_anexo_caminho?anexoExcecaoHTML(s):""}
+        ${solComplHTML(s)}</span>
       ${["NOVA","EM_ANALISE"].includes(s.status)?`<span style="white-space:nowrap">
         <button class="btn btg btsm" onclick="ge('rw-${s.id}').style.display=ge('rw-${s.id}').style.display==='none'?'block':'none'">responder</button>
         ${s.status==="NOVA"?`<button class="btn bts btsm" onclick="responderSolicFranq(${s.id},'EM_ANALISE')">em análise</button>`:""}
@@ -8965,7 +8979,15 @@ async function telaFranqueados(){
         <button class="btn bts btsm" style="color:var(--gray)" onclick="devolverSolicFranq(${s.id},'PREJUDICADO')" title="sem condições de seguir por motivo que não depende do jurídico — ENCERRA o caso (reabrível pela head)">prejudicado</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="responderSolicFranq(${s.id},'RECUSADA')">recusar</button></span>`
       :s.status==="FALTA_INFO"?`<span><button class="btn btg btsm" onclick="devolverSolicFranq(${s.id},'RETOMAR')" title="a informação chegou — volta para análise e a tarefa vira imediata de hoje">&#9654; informação chegou</button></span>`
-      :s.status==="RESPONDIDA"?`<span><button class="btn bts btsm" onclick="copiarAvisoFranq(${s.id})" title="copiar aviso de WhatsApp para o franqueado">&#128203; aviso</button></span>`:""}</div>`
+      :s.status==="RESPONDIDA"?`<span style="white-space:nowrap"><button class="btn bts btsm" onclick="copiarAvisoFranq(${s.id})" title="copiar aviso de WhatsApp para o franqueado">&#128203; aviso</button>
+        <button class="btn bts btsm" style="color:var(--navy);border-color:var(--navy)" onclick="ge('cw-${s.id}').style.display=ge('cw-${s.id}').style.display==='none'?'block':'none'" title="acrescentar um comentário e/ou arquivo depois da entrega — o franqueado vê no portal">&#128172; complementar</button></span>`
+      :solComplPode(s)?`<span><button class="btn bts btsm" style="color:var(--navy);border-color:var(--navy)" onclick="ge('cw-${s.id}').style.display=ge('cw-${s.id}').style.display==='none'?'block':'none'" title="acrescentar um comentário e/ou arquivo depois da entrega — o franqueado vê no portal">&#128172; complementar</button></span>`:""}</div>`
+    +(solComplPode(s)?`<div id="cw-${s.id}" style="display:none;background:#EEF3F9;border:1px solid #C9D8EA;border-radius:9px;padding:8px 10px;margin:2px 0 8px">
+      <textarea class="fi" id="ct-${s.id}" rows="2" placeholder="Comentário ao franqueado (ele lê no portal, abaixo da resposta)"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+        <input type="file" id="cf-${s.id}" style="font-size:11px;flex:1;min-width:180px">
+        <button class="btn btg btsm" onclick="enviarComplFranq(${s.id},${s.franq_id})">&#128172; enviar complemento</button></div>
+      <div style="font-size:10px;color:var(--gray);margin-top:3px">Pode mandar quantos quiser. O arquivo fica SEMPRE visível para o franqueado (diferente do parecer, que segue o padrão liberado/bloqueado) e entra nos documentos do cliente.</div></div>`:"")
     +(["NOVA","EM_ANALISE"].includes(s.status)?`<div id="rw-${s.id}" style="display:none;background:var(--gray-lt);border-radius:9px;padding:8px 10px;margin:2px 0 8px">
       <textarea class="fi" id="rt-${s.id}" rows="2" placeholder="Resposta ao franqueado (ele lê no portal)"></textarea>
       <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
@@ -9275,6 +9297,39 @@ async function enviarRespFranq(id,fid){
     toast("Resposta enviada"+(nom?" com o anexo":"")+" + aviso copiado — mande no WhatsApp"+telFranqDe(_s)+".","ok");}
   catch(_e){toast("Resposta enviada ao portal"+(nom?" com o anexo":"")+" — WhatsApp"+telFranqDe(_s)+".","ok");}
   telaFranqueados();}
+// 💬 complementos DEPOIS da entrega (Bruna, 10/12/2026): com o pedido
+// RESPONDIDO/CONCLUÍDO/RECUSADO/PREJUDICADO os botões de resposta somem —
+// a head ainda pode acrescentar comentário e/ou arquivo, quantas vezes quiser
+function solComplPode(s){return !["NOVA","EM_ANALISE","FALTA_INFO"].includes(String(s.status||""));}
+function solComplHTML(s){const cs=Array.isArray(s.complementos)?s.complementos:[];
+  return cs.map(c=>`<br><span style="font-size:11px;color:var(--navy)">&#128172; complemento${c.criado?" "+new Date(c.criado).toLocaleDateString("pt-BR"):""}${c.autor?" — "+esc(c.autor):""}: ${esc(c.texto||"")}${c.anexo_caminho?` <a style="cursor:pointer;text-decoration:underline" onclick='abrirDoc(${JSON.stringify(c.anexo_caminho)})'>&#128206; ${esc(c.anexo_nome||"anexo")}</a>`:""}</span>`).join("");}
+async function subirComplArquivo(f,fid){
+  const caminho="franq/"+fid+"/resp/"+Date.now()+"_"+String(f.name).replace(/[^\w.\-]+/g,"_").slice(0,120);
+  const up=await supa.storage.from("documentos").upload(caminho,f);
+  if(up.error)throw new Error("O anexo não subiu: "+up.error.message);
+  return{cam:caminho,nom:f.name};}
+async function enviarComplFranq(id,fid){
+  const txt=(ge("ct-"+id).value||"").trim();
+  const f=(ge("cf-"+id).files||[])[0];
+  if(!txt&&!f){toast("Escreva o comentário ou anexe um arquivo (ou os dois).","erro");return;}
+  let cam=null,nom=null;
+  try{if(f){const u=await subirComplArquivo(f,fid);cam=u.cam;nom=u.nom;}
+    await DB.franqComplementar(id,txt,cam,nom);}
+  catch(e){toast("Erro: "+e.message,"erro");return;}
+  toast("Complemento enviado — o franqueado vê no portal"+(nom?", com o arquivo":"")+".","ok");
+  telaFranqueados();}
+// a mesma coisa, de dentro do card da tarefa
+async function enviarComplCard(){
+  const s=E._parecerSol;if(!s)return;
+  const txt=(ge("compl-txt").value||"").trim();
+  const f=(ge("compl-file").files||[])[0];
+  if(!txt&&!f){toast("Escreva o comentário ou anexe um arquivo (ou os dois).","erro");return;}
+  let cam=null,nom=null;
+  try{if(f){const u=await subirComplArquivo(f,s.franq_id);cam=u.cam;nom=u.nom;}
+    await DB.franqComplementar(s.id,txt,cam,nom);}
+  catch(e){toast("Erro: "+e.message,"erro");return;}
+  toast("Complemento enviado ao franqueado"+(nom?" com o arquivo":"")+" — e anotado no histórico.","ok");
+  if(E.atual)abrirTarefa(E.atual.id_tarefa);}
 function telFranqDe(s){const t=(E._franqTelMap||{})[s.franq_id]||"";
   return t?" de "+(s.franqueado||"")+" 📞 "+t:(s.franqueado?" de "+s.franqueado:"");}
 function avisoFranqTexto(s){
