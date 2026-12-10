@@ -2721,7 +2721,8 @@ function pddAgrupaBoletos(arr){ // 1 linha por CLIENTE (a planilha repete parcel
 // ---------- 📝 anotação do Rentabilizar (Bruna, 10/12/2026) ----------
 // Caderninho (prospeccao_notas) com etiquetas próprias: a ÚLTIMA etiqueta 💰 do
 // cliente manda — "rever em" (até a data) e "descartado" tiram da lista de
-// ataque; "voltou à lista" desfaz. Só anotar não muda a lista.
+// ataque; "voltou à lista" desfaz. Bruna (10/12, 2ª rodada): TODA anotação tira
+// da lista até a data de retomada — a etiqueta "anotação" ficou só para o histórico.
 const RENT_ST={ANOT:"💰 Rentabilizar — anotação",REVER:"💰 Rentabilizar — rever em",
   DESC:"💰 Rentabilizar — descartado",VOLTA:"💰 Rentabilizar — voltou à lista"};
 function rentUltima(id,notas){   // notas vêm da mais nova para a mais antiga
@@ -2731,13 +2732,12 @@ function rentAnotar(id,nome){
   modal2("📝 Anotar — Rentabilizar",esc(nome||((E._cli||{})[id]||{}).nome||id)+" · a anotação fica no caderninho e na ficha do cliente",`
     <textarea class="fta" id="rent-tx" rows="3" placeholder="O que foi feito / combinado (ex.: liguei, sócio pediu retorno em janeiro)..."></textarea>
     <div style="background:var(--ice);border-radius:9px;padding:8px 10px;margin-top:8px;font-size:12px">
-      <b>O cliente continua na lista?</b>
-      <div class="linha-acao" style="margin-top:6px">
-        <button class="btn btp btsm" onclick="rentSalvar('ANOT')">📝 Só anotar — continua na lista</button></div>
-      <div class="linha-acao" style="margin-top:6px;align-items:center">
-        <button class="btn bts btsm" onclick="rentSalvar('REVER')">⏸ Tirar da lista até</button>
+      <div class="linha-acao" style="align-items:center">
+        <label style="font-size:11.5px"><b>&#9203; Retomar em:</b></label>
         <input type="date" class="fsel" id="rent-dt" value="${somaDiasUteis(new Date(),5).toISOString().slice(0,10)}" style="max-width:160px">
-        <span style="font-size:10.5px;color:var(--gray)">volta sozinho nessa data, se ainda não tiver proposta</span></div>
+        <span style="font-size:10.5px;color:var(--gray)">anotou, o cliente sai da lista e volta sozinho nessa data (se ainda não tiver proposta)</span></div>
+      <div class="linha-acao" style="margin-top:6px">
+        <button class="btn btp btsm" onclick="rentSalvar('REVER')">&#128190; Anotar e tirar da lista até a data</button></div>
       <div class="linha-acao" style="margin-top:6px">
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="rentSalvar('DESC')">🚫 Descartar — sai de vez</button>
         <span style="font-size:10.5px;color:var(--gray)">exige a justificativa no texto acima; dá para voltar depois</span></div></div>`);
@@ -2749,7 +2749,7 @@ async function rentSalvar(modo){
   if(modo==="DESC"&&!tx){toast("Escreva a justificativa do descarte.","erro");return;}
   if(modo==="REVER"&&!/^\d{4}-\d{2}-\d{2}$/.test(dt)){toast("Escolha a data para rever.","erro");return;}
   if(modo==="REVER"&&dt<=hojeISO()){toast("A data para rever tem que ser depois de hoje.","erro");return;}
-  if(modo==="ANOT"&&!tx){toast("Escreva a anotação.","erro");return;}
+  if(modo==="REVER"&&!tx){toast("Escreva a anotação.","erro");return;}
   const n={id_cliente:id,autor:E.perfil.nome_sistema,status:RENT_ST[modo],texto:tx,voltar_em:modo==="REVER"?dt:null};
   try{await DB.prospecNotaAdd(n);}catch(e){toast("Erro: "+e.message,"erro");return;}
   delete DB._memo.prospec;fecharModal2();
