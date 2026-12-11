@@ -3823,13 +3823,27 @@ function chkConfirmaConclusao(t,depois){
   // nenhum bloco vermelho); "Levantamento - sem proposta" conclui livre
   if(LEV_SUSPENSO){
     if(/sem proposta/i.test(t.operacao||""))return true;
+    if(E._chkGateOk)return true;
     if(!E._lev||E._lev.tarefa!==t.id_tarefa){
       toast("💰 A precificação ainda está carregando — aguarde um instante e tente de novo.","erro");return false;}
     if(levPrfOn()&&!E._lev.sel.length)return true;
-    if(!E._lev.sel.length){toast("Marque os produtos e faça a precificação (💰 no card) antes de concluir.","erro");return false;}
-    const verm=levAplicaAjustes(ORC.orcar(E._lev.sel,E._lev.v)).blocos.filter(b=>b.alerta==="vermelho");
-    if(verm.length){toast("A precificação tem "+verm.length+" produto(s) em vermelho ("+verm.map(b=>b.nome).join(", ")+") — corrija antes de concluir.","erro");return false;}
-    return true;}
+    const semProd=!E._lev.sel.length;
+    const verm=semProd?[]:levAplicaAjustes(ORC.orcar(E._lev.sel,E._lev.v)).blocos.filter(b=>b.alerta==="vermelho");
+    if(!semProd&&!verm.length)return true;
+    // válvula (sugestão da Laura, ok da Bruna, 11/12/2026): dá para concluir SEM
+    // precificar quando não é possível agora (ex.: cliente não liberou o e-CAC)
+    // — motivo obrigatório, nota no histórico; a head enxerga no card
+    E._chkDepois=depois||"concluir";E._chkSemPrecif=semProd?"nenhum produto precificado":"vermelho em "+verm.map(b=>b.nome).join(", ");
+    modal2("&#128176; Concluir sem precificação?",esc(t.cliente),`
+      <div style="font-size:12.5px;margin-bottom:8px">${semProd?"Nenhum produto foi precificado nesta tarefa.":"A precificação tem <b>"+verm.length+"</b> produto(s) em vermelho: "+esc(verm.map(b=>b.nome).join(", "))+"."}<br>
+        <span style="font-size:11.5px;color:var(--gray)">O caminho normal é precificar no &#128176; do card. Se não dá para precificar agora (ex.: cliente ainda não liberou o e-CAC), explique o motivo e conclua — fica no histórico e a head vê.</span></div>
+      <div class="bloco-t">Por que está concluindo sem precificar? *</div>
+      <textarea class="fta" id="chk-mot" rows="2" placeholder="Ex.: cliente ainda não liberou o acesso ao e-CAC; cobrado em ${brHoje()}"></textarea>
+      <div style="font-size:11px;color:var(--gray);margin-top:6px">A <b>frequência escolhida no cartão vale</b> (pode ser SEMANAL ou MENSAL para cobrar o acesso).</div>
+      <div class="linha-acao" style="gap:8px;margin-top:10px">
+        <button class="btn bts btw" style="flex:1" onclick="fecharModal2()">Voltar e precificar</button>
+        <button class="btn btp btw" style="flex:1" onclick="chkSemPrecifOk()">&#10003; Concluir sem precificar</button></div>`);
+    return false;}
   if(!E._lev||E._lev.tarefa!==t.id_tarefa){
     toast("📝 O levantamento ainda está carregando — aguarde um instante e tente de novo.","erro");return false;}
   if(E._lev.legadoOk)return true;
@@ -3861,6 +3875,15 @@ async function chkGateOk(){
   E._chkGateOk=true;fecharModal2();
   DB.nota({id_tarefa:t.id_tarefa,id_cliente:t.id_cliente,tipo:"ASSESSOR",
     texto:"⚠ Concluída com o levantamento INCOMPLETO ("+(E._chkPend||"?")+" campo(s) pendentes) — pendência do CLIENTE (ex.: e-CAC não liberado), caixinha confirmada ao concluir."}).catch(()=>{});
+  (E._chkDepois==="franq"?enviarParecerFranq:concluirTarefa)();
+}
+async function chkSemPrecifOk(){
+  const t=E.atual;if(!t)return;
+  const mot=((ge("chk-mot")||{}).value||"").trim();
+  if(mot.length<5){toast("Explique o motivo (uma linha) — ou volte e precifique.","erro");return;}
+  E._chkGateOk=true;fecharModal2();
+  DB.nota({id_tarefa:t.id_tarefa,id_cliente:t.id_cliente,tipo:"ASSESSOR",
+    texto:"⚠ Concluída SEM precificação ("+(E._chkSemPrecif||"")+") — motivo: "+mot}).catch(()=>{});
   (E._chkDepois==="franq"?enviarParecerFranq:concluirTarefa)();
 }
 // ⏰ vigia (23/11, adaptado em 24/11/2026): card aberto 10 min sem preencher
