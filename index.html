@@ -11149,8 +11149,15 @@ function desenhaProps(){
     :sit==="recusadas"?p.status==="Recusada":(!["Aceita","Recusada"].includes(p.status)&&String(p.fechada||"")!=="SIM");
   let f=base.filter(p=>(!q||semAc(p.cliente).includes(semAc(q)))
     &&(!st||p.status===st)&&(!or||p.origem===or)&&casaSit(p));
-  // recusadas ficam baixadas: vão para o fim da lista (dados preservados)
-  f=[...f.filter(p=>p.status!=="Recusada"),...f.filter(p=>p.status==="Recusada")];
+  // ordem (Bruna, 11/12/2026): as NA RUA saem da mais parada para a mais
+  // recém-movimentada — quem registra o follow-up vai descendo e o que ainda
+  // precisa de andamento fica em cima (sem data de movimento = topo).
+  // Aceitas/fechadas seguem na ordem de lançamento; recusadas ficam baixadas
+  // no fim da lista (dados preservados).
+  const tMov=p=>{const d=ultMovProp(p);return d?d.getTime():0;};
+  const ativaO=p=>!["Aceita","Recusada"].includes(p.status)&&String(p.fechada||"")!=="SIM";
+  const naRuaO=f.filter(ativaO).sort((a,b)=>tMov(a)-tMov(b));
+  f=[...naRuaO,...f.filter(p=>!ativaO(p)&&p.status!=="Recusada"),...f.filter(p=>p.status==="Recusada")];
   ge("pp-lista").innerHTML=f.length?f.map(p=>{
     const cor={Aceita:"var(--green)",Recusada:"var(--red)"}[p.status]||"var(--amber)";
     const val=(parseFloat(p.valor_num)||0).toLocaleString("pt-BR",{minimumFractionDigits:2});
