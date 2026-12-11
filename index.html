@@ -2765,6 +2765,14 @@ async function rentLancarProposta(id){
   if(!c){toast("Cliente não encontrado no cadastro — procure pelo nome.","erro");return;}
   formNT(id);
   const o=ge("nt-op");if(o){o.value="Proposta Comercial - Parecer Tributário";opSelChange("nt-op");}
+  // "quero poder marcar de qual tipo de contrato ele entrou" (Bruna, 11/12/2026):
+  // o cliente já existe no cadastro (veio do B.I.), mas o tipo de contrato
+  // costuma estar "A PREENCHER" — as caixinhas ficam aqui em cima e gravam no
+  // cadastro junto com a criação da tarefa
+  const f=ge("nt-form");
+  if(f)f.insertAdjacentHTML("afterbegin",`<div style="margin:6px 0;padding:8px 10px;background:var(--ice);border-radius:9px">
+    <div style="font-size:11px;font-weight:700;margin-bottom:3px">&#128196; Com qual tipo de contrato ele entrou? <span style="font-weight:400;color:var(--gray)">(grava no cadastro ao criar a tarefa — hoje: ${esc(c.vertical||"A PREENCHER")})</span></div>
+    ${vertCheckboxes("nt-vert",c.vertical)}</div>`);
 }
 async function rentVoltar(id,nome){
   if(!confirm(`Voltar "${nome||((E._cli||{})[id]||{}).nome||id}" para a lista do Rentabilizar agora?`))return;
@@ -13653,6 +13661,15 @@ async function criarTarefaNova(){
   // prazo fatal entra com margem D-2 útil (Bruna, 19/09/2026); o prazo REAL
   // fica registrado na orientação da tarefa
   const pfReal=ge("nt-pf").value||"",pfCad=pfReal?fatalComMargem(pfReal):"";
+  // tipo(s) de contrato marcados no bloco do Rentabilizar (só existe nesse caminho)
+  if(ge("nt-vert")&&!c.interna&&c.id_cliente){
+    const v=vertValor("nt-vert");
+    if(v==="A PREENCHER"){toast("Marque com qual tipo de contrato o cliente entrou (RATING, RNC, REGULARIZE…).","erro");return;}
+    if(v!==String(c.vertical||"").trim()){
+      try{await DB.clienteUpdate(c.id_cliente,{vertical:v});
+        try{await DB.nota({id_tarefa:"",id_cliente:c.id_cliente,tipo:"HISTORICO",texto:`📄 Tipo(s) de contrato: ${c.vertical||"A PREENCHER"} → ${v} (marcado por ${E.perfil.nome_sistema} ao lançar a tarefa de levantamento pelo Rentabilizar).`});}catch(e){}
+        c.vertical=v;if(E._cli&&E._cli[c.id_cliente])E._cli[c.id_cliente].vertical=v;}
+      catch(e){toast("Não consegui gravar o tipo de contrato: "+e.message,"erro");return;}}}
   let r;
   try{await ecacGravar(c.id_cliente,ecacNT,c.e_cac);if(ecacNT)c.e_cac=ecacNT;
     r=await DB.criarTarefa({id_cliente:c.id_cliente,cliente:c.nome,cnpj:c.cnpj_cpf,head:c.head||"",
