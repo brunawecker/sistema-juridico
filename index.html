@@ -2765,7 +2765,9 @@ async function rentVoltar(id,nome){
 function montaPlanoHead(eu,props,cls,hd,marcas,extra){
   const F=fmtR$,hjISO=hojeISO();
   const marc={};(marcas||[]).forEach(m=>{if(loginDe(m.pessoa)===eu)marc[m.chave]=m;});
-  const headDoCli={};(cls||[]).forEach(c=>{headDoCli[c.id_cliente]=String(c.head||"").trim();});
+  const headDoCli={},docDoCli={};(cls||[]).forEach(c=>{headDoCli[c.id_cliente]=String(c.head||"").trim();docDoCli[c.id_cliente]=String(c.cnpj_cpf||"").trim();});
+  // nome + CNPJ/CPF em toda linha do Rentabilizar (Bruna, 11/12/2026: "coloque o nome da empresa e o cnpj sempre")
+  const docTag=c=>{const d=c.cnpj_cpf||docDoCli[c.id_cliente]||"";return d?` <span style="font-size:11px;color:var(--gray);font-family:'DM Mono'">${esc(d)}</span>`:"";};
   const minhas=(props||[]).filter(p=>pddRespDe(p)===eu),rua=minhas.filter(propNaRua);
   const acoes=[];
   // 1) 💰 rentabilizar: espelho da aba "Novos sem PI" da análise ×  o funil
@@ -2788,21 +2790,21 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     const peFec=pe.filter(c=>c.fechada_rec&&!c.prop);
     // lista COMPLETA numa área rolável (Bruna, 01/12: "não consigo ver os 'e mais 8'")
     const liSem=peSem.length?`<div style="max-height:230px;overflow:auto;border:1px dashed var(--border);border-radius:8px;padding:4px 8px;margin-top:4px">`
-      +peSem.map(c=>`<div style="font-size:12px;margin-top:2px">🎯 <b>${esc(c.nome)}</b>${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}${String(c.acao||"").trim()?` <span style="color:var(--gray);font-size:11px">— ${esc(c.acao)}</span>`:""}
+      +peSem.map(c=>`<div style="font-size:12px;margin-top:2px">🎯 <b>${esc(c.nome)}</b>${docTag(c)}${c.novo?' <span class="tag ts">novo</span>':""}${c.pi==="PI EM ATRASO"?' <span class="tag ti">PI em atraso</span>':""}${String(c.acao||"").trim()?` <span style="color:var(--gray);font-size:11px">— ${esc(c.acao)}</span>`:""}
       <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button>
       <button class="btn bts btsm" style="padding:2px 7px" title="anotar ali mesmo — e, se quiser, tirar da lista até uma data ou descartar com justificativa" onclick='rentAnotar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>📝 anotar</button>
       ${(()=>{const n=rentDe(c);return n&&String(n.texto||"").trim()?`<div style="font-size:11px;color:#6B4FBF;margin-left:18px">📝 ${brData(String(n.criado||"").slice(0,10))}: ${esc(String(n.texto).slice(0,110))}${String(n.texto).length>110?"…":""}</div>`:"";})()}</div>`).join("")
       +`</div><div style="font-size:10.5px;color:var(--gray)">⇅ a lista rola — estão os ${peSem.length} sem proposta, do mais recente para o mais antigo</div>`:"";
     const liRent=(peAdi.length||peDesc.length)?`<details style="margin-top:5px"><summary style="cursor:pointer;font-size:11.5px;color:var(--gray)">⏸ ${peAdi.length} adiado(s) · 🚫 ${peDesc.length} descartado(s) — fora da lista por anotação sua (toque para ver)</summary>
-      ${peAdi.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">⏸ <b>${esc(c.nome)}</b> — volta em <b>${brData(String(n.voltar_em||"").slice(0,10))}</b>${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
+      ${peAdi.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">⏸ <b>${esc(c.nome)}</b>${docTag(c)} — volta em <b>${brData(String(n.voltar_em||"").slice(0,10))}</b>${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar agora</button></div>`;}).join("")}
-      ${peDesc.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">🚫 <b>${esc(c.nome)}</b> — descartado em ${brData(String(n.criado||"").slice(0,10))}${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
+      ${peDesc.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">🚫 <b>${esc(c.nome)}</b>${docTag(c)} — descartado em ${brData(String(n.criado||"").slice(0,10))}${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar à lista</button></div>`;}).join("")}</details>`:"";
     const liCom=peCom.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">⏳ Já têm proposta andando (${peCom.length})</b> — acompanhar, não relançar:`
-      +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b> <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
+      +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)} <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
         <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirNegociacao(${JSON.stringify(c.prop.id)})'>abrir</button></div>`).join("")+`</div>`:"";
     const liFec=peFec.length?`<div style="font-size:12px;margin-top:5px"><b style="color:var(--green)">✅ Proposta fechada há pouco (${peFec.length})</b> — falta só conferir se o PI entrou no financeiro:`
-      +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>
+      +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button></div>`).join("")+`</div>`:"";
     acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
       t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liRent+liCom+liFec,
