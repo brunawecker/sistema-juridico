@@ -651,25 +651,16 @@ def escalar_correcoes_vencidas():
         vencidas = cur.fetchall()
         movidas = 0
         for id_tar, id_cli, head_antes in vencidas:
-            # menor carga entre os corretores disponíveis (menos correções, depois
-            # menos tarefas próprias ativas); fora quem está ausente hoje
-            cur.execute(
-                """select e.nome_sistema from juridico.equipe e
-                    where e.nome_sistema = any(%s)
-                      and upper(coalesce(e.status,'')) = 'ATIVO'
-                      and (e.ausente_ate is null or e.ausente_ate < %s
-                           or (e.ausente_de is not null and e.ausente_de > %s))
-                    order by (select count(*) from juridico.operacional c
-                              where c.correcao_head = e.nome_sistema),
-                             (select count(*) from juridico.operacional a
-                              where a.assessor = e.nome_sistema
-                                and a.status_tarefa not ilike '%%EM DIA%%')
-                    limit 1""",
-                (CORRETORES, hoje, hoje))
+            # mesma regra do envio pelo site (sql/204, Bruna 14/12/2026):
+            # impulso → quem delegou; gestora direta (Raquel → Madu); quem já
+            # corrigiu esta tarefa; senão menor fila entre Malu/Madu/Ygor
+            # (ativos e não ausentes). Nunca uma head.
+            cur.execute("select corretor, motivo from juridico.correcao_destino(%s, %s)",
+                        (id_tar, head_antes))
             row = cur.fetchone()
-            if not row:
+            if not row or not row[0]:
                 continue
-            alvo = row[0]
+            alvo, motivo = row[0], row[1]
             cur.execute(
                 """update juridico.operacional set
                        correcao_head = %s,
@@ -688,7 +679,7 @@ def escalar_correcoes_vencidas():
                            'Sistema','CORRECAO',%s,'ROBO')""",
                 (hid, id_tar, id_cli,
                  f"Correção vencida da head {head_antes} redirecionada para {alvo} "
-                 f"(menor carga) — novo retorno {prox.strftime('%d/%m/%Y')}"))
+                 f"({motivo}) — novo retorno {prox.strftime('%d/%m/%Y')}"))
             movidas += 1
         conn.commit()
         if movidas:
