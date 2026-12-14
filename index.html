@@ -1128,10 +1128,9 @@ const S = {
   async reabrir(x){const nova=await novoIdS("OP");
     const ok=await rpcS("reabrir_caso",{p_id_enc:x.id_encerrado,p_linha:x.linha,p_nova_tarefa:nova,p_check:x.check,p_proximo:x.proximo,p_assessor:x.assessor||null});
     if(!ok)throw new Error("não foi possível reabrir");return{ok:true};},
-  async correcaoEnviar(t,x){okS(await supa.from("operacional").update({correcao_head:x.head,correcao_link:x.link||"",
-      correcao_justif:x.justificativa||"",correcao_data:brHoje(),correcao_data_dt:hojeISO(),
-      correcao_retorno:brData(x.retorno),correcao_retorno_dt:x.retorno}).eq("id_tarefa",t.id_tarefa).eq("linha",t.linha));
-    await histS(t.id_tarefa,t.id_cliente,"CORRECAO","Enviada para correção → "+x.head+" (retorno "+brData(x.retorno)+")");return{ok:true};},
+  // destino automático no banco (sql/204): devolve {corretor, motivo, retorno}
+  async correcaoEnviar(t,x){return okS(await supa.rpc("correcao_enviar",{p_id_tarefa:t.id_tarefa,p_link:x.link||"",p_justif:x.justificativa||""}));},
+  async correcaoDestino(id){return okS(await supa.rpc("correcao_destino",{p_id_tarefa:id}));},
   async correcaoPuxar(t){const ret=somaDiasUteis(new Date(),1).toISOString().slice(0,10);
     const antes=t.correcao_head||"";
     okS(await supa.from("operacional").update({correcao_head:E.perfil.nome_sistema,
@@ -6751,20 +6750,27 @@ function abrirCorrecao(){const t=E.atual;
   if(!sugLink&&t.id_cliente){
     const irma=(E.tarefas||[]).find(x=>x.id_cliente===t.id_cliente&&urlPasta(x.correcao_link));
     if(irma)sugLink=urlPasta(irma.correcao_link);}
+  // destino AUTOMÁTICO (Bruna, 14/12/2026, sql/204): o assessor não escolhe —
+  // impulso → quem delegou; gestora direta (Raquel → Madu); quem já corrigiu
+  // esta tarefa; senão, menor fila entre Malu/Madu/Ygor. Heads só se puxarem.
   modal2("&#9999; Enviar para correção",esc(t.cliente)+" — a tarefa continua sua; vai para revisão",`
-    <div class="bloco-t">Enviar para *</div>
-    <select class="fsel" id="cr-head" style="width:100%">${["",...CORR_HEADS].map(x=>`<option value="${esc(x)}">${x===E.perfil.nome_sistema?esc(x)+" (você — correção própria)":esc(x)}</option>`).join("")}</select>
+    <div class="bloco-t">Vai para</div>
+    <div id="cr-dest" style="font-size:12.5px;background:#F3EEFB;border:1px solid #D8C9F0;border-radius:8px;padding:7px 10px;color:var(--gray)">consultando…</div>
     <div class="bloco-t" style="margin-top:10px">Link da pasta (SharePoint) *</div>
     <input class="fi" id="cr-link" placeholder="https://...sharepoint..." value="${esc(sugLink)}">
     ${sugLink?`<div style="font-size:11px;color:var(--green);margin-top:2px">&#128190; Pasta lembrada deste cliente — confira e ajuste se mudou.</div>`:""}
     <div class="bloco-t">Prazo de retorno</div>
     <div style="font-size:12px;color:var(--gray);background:#F3EEFB;border:1px solid #D8C9F0;border-radius:8px;padding:7px 10px"><b>1 dia útil</b> para a correção voltar. Quando voltar, o assessor tem mais <b>1 dia útil</b> para aplicar. (prazo fixo)</div>
-    <button class="btn btp btw" style="margin-top:10px" onclick="enviarCorrecao()">&#9999; Enviar para correção</button>`);}
+    <button class="btn btp btw" style="margin-top:10px" id="cr-btn" onclick="enviarCorrecao()">&#9999; Enviar para correção</button>`);
+  (async()=>{const box=ge("cr-dest");if(!box)return;
+    try{const d=await DB.correcaoDestino(t.id_tarefa);
+      if(d&&d.corretor){box.innerHTML=`<b style="color:#6B4FBF">&#9999;&#65039; ${esc(d.corretor)}</b> <span style="font-size:11px">— ${esc(d.motivo||"")}. O sistema escolhe sozinho: não vai para as heads (elas puxam se quiserem).</span>`;}
+      else{box.innerHTML=`<b style="color:var(--red)">Nenhum corretor disponível hoje</b> <span style="font-size:11px">— avise a head.</span>`;const b=ge("cr-btn");if(b)b.disabled=true;}}
+    catch(e){box.innerHTML=`<span style="color:var(--red)">Não consegui consultar o destino: ${esc(e.message)}</span>`;}})();}
 function somaDiasUteis(base,n){const d=new Date(base);let add=0;
   while(add<n){d.setDate(d.getDate()+1);const w=d.getDay();if(w!==0&&w!==6)add++;}return d;}
 async function enviarCorrecao(){
-  const t=E.atual,head=ge("cr-head").value,link=(ge("cr-link").value||"").trim();
-  if(!head){toast("Escolha quem vai corrigir.","erro");return;}
+  const t=E.atual,link=(ge("cr-link").value||"").trim();
   if(!link){toast("Cole o link da pasta.","erro");return;}
   if(!urlPasta(link)&&!/^anexo/i.test(link)){
     toast("Isso não é um link válido. Cole o endereço completo (https://...) — ou escreva ANEXO se o material está anexado no cartão.","erro");return;}
@@ -6775,12 +6781,12 @@ async function enviarCorrecao(){
     try{await levDocSnapshot();}catch(e){}
     // 📎 Word completo + PDF comercial anexados para a head (Bruna, 03/12/2026)
     try{await levEmitirDocs(t,"enviar para correção");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
-  try{await DB.correcaoEnviar(t,{head,link,justificativa:"",retorno:ret});}
+  let r;try{r=await DB.correcaoEnviar(t,{link,justificativa:"",retorno:ret});}
   catch(e){toast("Erro: "+e.message,"erro");return;}
   // link de pasta válido alimenta a ficha do cliente (se ainda vazia) —
   // assim o card SEMPRE mostra "📁 Pasta do cliente" dali em diante
   if(t.id_cliente&&urlPasta(link))salvarPastaSeVazia(t.id_cliente,urlPasta(link));
-  toast("Enviada para correção! Retorno "+brData(ret),"ok");fecharModal2();fecharModal();recarregar();}
+  toast("Enviada para correção → "+((r&&r.corretor)||"corretor")+"! Retorno "+brData((r&&r.retorno)||ret),"ok");fecharModal2();fecharModal();recarregar();}
 // grava a pasta do SharePoint na ficha do cliente quando ela está vazia
 // (chamada no envio da correção e no clique de "abrir a pasta")
 async function salvarPastaSeVazia(idCli,url){
