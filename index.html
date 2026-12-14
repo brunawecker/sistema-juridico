@@ -103,6 +103,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .tc.u3{border-left-color:#3B82F6}.tc.u4{border-left-color:#8B5CF6}.tc.u5{border-left-color:var(--glacier)}
 .tc.uF{border-left-color:#7B0000;background:linear-gradient(135deg,#FFF8F7,#FDEDEC)}
 .tc.uP{border-left-color:#0F766E}
+.tc.uC{border-left-color:#6B4FBF;background:linear-gradient(135deg,#FBF9FE,#F3EEFB)}
 .tcc{font-size:13px;font-weight:600;color:var(--navy)}
 .tcm{display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap}
 .tco{font-size:11px;color:var(--gray)}
@@ -2502,6 +2503,9 @@ function cardTarefa(t,mostrarAssessor,mostrarTempo){
     return emDia?`<span class="tdy ok">&#129309; impulso com ${quem} — em dia</span>`
       :(sd!==null&&sd<0)?`<span class="tdy ov">&#129309; impulso com ${quem} — ${-sd}d sem toque</span>`
       :`<span class="tdy" style="color:#1F4E79">&#129309; impulso com ${quem}${sub.data_revisao_dt?" · rev "+brData(sub.data_revisao_dt):""}</span>`;})()
+    :(t._urg===0.25&&ehMeuNome(t.correcao_head))
+    ?((t._corrRetDias!==null&&t._corrRetDias<0)?`<span class="tdy ov">&#9999; corrigir p/ ${esc(t.assessor||"?")} — venceu há ${-t._corrRetDias}d</span>`
+      :`<span class="tdy" style="color:#6B4FBF">&#9999; corrigir p/ ${esc(t.assessor||"?")} · retorno ${t.correcao_retorno_dt?brData(t.correcao_retorno_dt):"—"}</span>`)
     :t._corrVencida
     ?`<span class="tdy ov">&#9999; com ${esc(t.correcao_head||"?")} — vencida há ${-t._corrRetDias}d</span>`
     :t._emCorrecao
@@ -2511,7 +2515,7 @@ function cardTarefa(t,mostrarAssessor,mostrarTempo){
   const pf=t._prazoAlerta?`<span class="tag ti">&#9888; ${brData(t.prazo_fatal_dt)}</span>`:"";
   const ass=mostrarAssessor&&t.assessor?`<span class="tco">&#128100; ${esc(t.assessor)}</span>`:"";
   const tmp=mostrarTempo?`<span class="tco" style="font-family:'DM Mono'">&#9201;${t._tempo}min</span>`:"";
-  return `<div class="tc ${t._urg===0?"uF":t._urg===0.5?"uP":"u"+(t._g||5)}" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><div style="flex:1;min-width:0">
+  return `<div class="tc ${t._urg===0?"uF":t._urg===0.25?"uC":t._urg===0.5?"uP":"u"+(t._g||5)}" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><div style="flex:1;min-width:0">
     <div class="tcc">${esc(t.cliente)}${fin}</div>
     <div class="tcm"><span class="tco">${esc(t.operacao||"")}</span>${t._nproc>1?` <span class="tag ts" title="execução com vários processos — o tempo do dia já conta ×${t._nproc}">&#9878; ${t._nproc} proc.</span>`:""}${fasesChipsDe(t)}${etapaChip(t)}${t.numero_processual?` <span class="tco" style="font-family:'DM Mono';font-size:10px">${esc(t.numero_processual)}</span>`:""}${ec}${t._impulso?(()=>{const de=(String(t.supervisao||"").match(/IMPULSO de ([^|]+)\|/)||[])[1];return ` <span class="tag" style="background:#1F4E79;color:white" title="Cartinho de impulso — devolve ao dono quando finalizar">&#129309; impulso${de?" de "+esc(String(de).trim()):""}</span>`;})():""}${(/parecer|levantamento/i.test(t.operacao||"")&&!t._delegada&&!t._concluida)?(t.reuniao_cliente_dt?` <span class="tag" style="background:${String(t.reuniao_cliente_dt).slice(0,10)<=hojeISO()?"var(--red)":"#1E8449"};color:white" title="Reunião com o cliente marcada — o parecer precisa estar pronto antes">&#128197; reunião ${brData(t.reuniao_cliente_dt)}${t.reuniao_cliente_hora?" "+esc(t.reuniao_cliente_hora):""}</span>`:` <span class="tag" style="background:var(--gray-lt);color:var(--gray)" title="Ainda sem reunião marcada com o cliente — prioridade menor que as agendadas">reunião não agendada</span>`):""}${tagLanc(t)}${es}${hd}${pf}${ass}${tmp}</div></div>
     <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px">${dt}${t.prazo_fatal_dt?`<span class="tdy ov" style="font-weight:700">FATAL: ${brData(t.prazo_fatal_dt)}</span>`:""}${t.simples_prazo_dt?`<span class="tdy" style="font-weight:700;background:#EFE6F7;color:#7B2D8B" title="cliente marcado como caso do Simples Nacional — acompanhamento para 2027">&#9203; SIMPLES NACIONAL 2027</span>`:""}${t.prazo_fatal_dt&&t.retomada_fatal_dt&&String(t.retomada_fatal_dt).slice(0,10)>hojeISO()?`<span class="tdy ok" title="Andamento do dia cumprido — dorme até a retomada">&#9203; retoma ${brData(t.retomada_fatal_dt)}</span>`:""}</div></div>`;
@@ -2957,7 +2961,14 @@ function diaExclusivoData(t){const m=String(t.supervisao||"").match(/DIA EXCLUSI
 function tarefaDiaExclusivo(nome,lista,diaISO){
   return (lista||[]).find(t=>t.id_tarefa&&loginDe(t.assessor||"")===nome&&!t._concluida&&!t._delegada
     &&/DIA EXCLUSIVO/i.test(t.supervisao||"")&&(diaExclusivoData(t)||"9999")<=diaISO)||null;}
-function montarPlanoDia(nome,ativas,reun,histHoje,props){
+// ✏️ correções NA MESA de quem corrige sem ser head (Malu/Madu/Ygor) — entram
+// no dia da pessoa como BLOCO PRÓPRIO, logo abaixo dos prazos fatais, sem se
+// misturar com as tarefas dela (Bruna, 14/12/2026 — caso Marcellino Souto:
+// correção escalada p/ Malu em 18/11 ficou 26 dias só no painel do rodapé).
+// Heads continuam com o fluxo da Central (vencida vira pool de puxar).
+function corrigirDe(ts,nome){const n=loginDe(nome);if(!n||ehNomeHead(nome))return [];
+  return (ts||[]).filter(t=>t.id_tarefa&&t._emCorrecao&&!t._delegada&&loginDe(t.correcao_head||"")===n);}
+function montarPlanoDia(nome,ativas,reun,histHoje,props,corrigir){
   const hjBR2=brHoje(), hjISO2=hojeISO();
   const meetings=(reun||[]).filter(r=>r.assessor===nome&&(r.data===hjBR2||String(r.data_dt||"").slice(0,10)===hjISO2));
   // compromissos de agenda descontam NO MÁXIMO 30 min do dia, no TOTAL
@@ -2988,6 +2999,10 @@ function montarPlanoDia(nome,ativas,reun,histHoje,props){
   // o cartão dorme e só volta ao topo na data de retomada.
   const fatal=ativas.filter(t=>t._fatalTopo)
     .sort((a,b)=>((a._pfDias??999)-(b._pfDias??999)));
+  // ✏️ correções para esta pessoa corrigir: degrau 0.25 (entre fatal e fixas),
+  // vencida primeiro; tempo = metade da operação (mínimo 20 min)
+  const corr=(corrigir||[]).slice().sort((a,b)=>String(a.correcao_retorno_dt||"9999").slice(0,10).localeCompare(String(b.correcao_retorno_dt||"9999").slice(0,10)));
+  corr.forEach(t=>{t._corrigirEu=true;t._tempo=Math.max(20,Math.round(tempoPlanoDe(nome,t.operacao)/2));});
   const fixasDia=ativas.filter(t=>!t._concluida&&!t._fatalTopo&&ehFixaCard(t)
     &&typeof t._dias==="number"&&t._dias<=0);
   const topo=t=>!!t._fatalTopo||fixasDia.includes(t);
@@ -3003,6 +3018,7 @@ function montarPlanoDia(nome,ativas,reun,histHoje,props){
   const plano=[],fila=[],jaAdd={};
   const push1=(t,urg)=>{const k=t.id_tarefa;if(k&&jaAdd[k])return false;if(k)jaAdd[k]=true;t._urg=urg;plano.push(t);return true;};
   fatal.forEach(t=>push1(t,0));
+  corr.forEach(t=>push1(t,0.25));
   fixasDia.forEach(t=>push1(t,0.5));
   imed.forEach(t=>push1(t,1));
   let rem=Math.max(0,capDisp-plano.reduce((s,t)=>s+t._tempo,0));
@@ -3040,6 +3056,7 @@ function montarPlanoDia(nome,ativas,reun,histHoje,props){
   const rKey=t=>t.reuniao_cliente_dt?String(t.reuniao_cliente_dt).slice(0,10):"9999-12-31";
   plano.sort((a,b)=>a._urg-b._urg
     ||(a._urg===0?((a._pfDias??999)-(b._pfDias??999)):0)
+    ||(a._urg===0.25?String(a.correcao_retorno_dt||"9999").slice(0,10).localeCompare(String(b.correcao_retorno_dt||"9999").slice(0,10)):0)
     ||(rKey(a)<rKey(b)?-1:rKey(a)>rKey(b)?1:0)
     ||(a._dias-b._dias));
   // fila em ordem de ATRASO REAL (mais antiga primeiro) — vale para a visão
@@ -3047,7 +3064,7 @@ function montarPlanoDia(nome,ativas,reun,histHoje,props){
   fila.sort((a,b)=>atrasoDias(b)-atrasoDias(a)||((a._dias??9)-(b._dias??9)));
   const planejado=plano.reduce((s,t)=>s+t._tempo,0);
   const filaMin=fila.reduce((s,t)=>s+t._tempo,0);
-  return {plano,fila,fatal,fixasDia,imed,atr,diar,hoje0,semanal,mensal,meetings,minReu,jaTrab,
+  return {plano,fila,fatal,corr,fixasDia,imed,atr,diar,hoje0,semanal,mensal,meetings,minReu,jaTrab,
           cap,capDia,capDisp,reservaPros,reservaFu,planejado,filaMin,propsFu};
 }
 async function telaMinhas(){
@@ -3068,7 +3085,7 @@ async function telaMinhas(){
   let histHojeM=[],propsAllM=[];
   try{histHojeM=await DB.historicoHoje();}catch(e){}
   try{propsAllM=await DB.propostas();}catch(e){}
-  const P=montarPlanoDia(nome,ativas,reun,histHojeM,propsAllM);
+  const P=montarPlanoDia(nome,ativas,reun,histHojeM,propsAllM,corrigirDe(ts,nome));
   const {plano,fila,fatal,fixasDia,imed,atr,meetings,minReu,jaTrab,capDia,capDisp,
          reservaPros,reservaFu,planejado,filaMin,propsFu}=P;
   // prospecção e follow-up OCUPAM a barra do dia (quem delega vê o mesmo)
@@ -3214,7 +3231,7 @@ async function telaMinhas(){
     <div class="sc"><div class="sl">Capacidade</div><div class="sv" style="color:${pctCor}">${pct}%</div></div></div>`;
   h+=`<div class="flr"><input class="si" id="mt-q" placeholder="&#128269; Filtrar por cliente..." oninput="desenhaMinhas()">
     <select class="fsel" id="mt-u" onchange="desenhaMinhas()"><option value="">Todas</option>
-      <option value="0">&#9888;&#65039; Prazo fatal</option><option value="0.5">&#128204; Fixas do dia</option>
+      <option value="0">&#9888;&#65039; Prazo fatal</option><option value="0.25">&#9999;&#65039; Correções para você</option><option value="0.5">&#128204; Fixas do dia</option>
       <option value="1">&#128308; Imediatas</option><option value="2">&#128992; Atrasadas</option>
       <option value="3">&#128309; Hoje</option></select></div>
     <div id="mt-lista"></div>`;
@@ -3257,16 +3274,16 @@ function desenhaMinhas(){
     (semAc(t.cliente).includes(semAc(q))||semAc(t.operacao).includes(semAc(q))));
   if(u)lista=lista.filter(t=>String(t._urg??t._g)===u);
   if(E._vis==="kanban"){alvo.innerHTML=renderKanban(lista);return;}
-  const rot={0:"&#9888;&#65039; Prazo fatal",0.5:"&#128204; Fixas do dia",1:"&#128308; Imediatas",2:"&#128992; Em atraso",3:"&#128309; Para hoje",4:"&#128995; Completando capacidade"};
-  const g={0:[],0.5:[],1:[],2:[],3:[],4:[]};lista.forEach(t=>g[t._urg??4]?.push(t));
+  const rot={0:"&#9888;&#65039; Prazo fatal",0.25:"&#9999;&#65039; Correções para você — prioridade do dia",0.5:"&#128204; Fixas do dia",1:"&#128308; Imediatas",2:"&#128992; Em atraso",3:"&#128309; Para hoje",4:"&#128995; Completando capacidade"};
+  const g={0:[],0.25:[],0.5:[],1:[],2:[],3:[],4:[]};lista.forEach(t=>g[t._urg??4]?.push(t));
   let h="";let algum=false;
   // 📞 o follow-up é o "COMECE POR AQUI" — abre o dia acima de tudo,
   // inclusive dos prazos fatais (decisão da Bruna, 19/09/2026)
   if(E._fuCard&&(!u||u==="1")){h+=fuCardHtml();algum=true;}
   if(!u){const _tx=taxCobrarCardHtml();if(_tx){h+=_tx;algum=true;}}
-  [0,0.5,1,2,3,4].forEach(k=>{
+  [0,0.25,0.5,1,2,3,4].forEach(k=>{
     if(!g[k].length)return;algum=true;
-    h+=`<div class="grupo-t"><span>${rot[k]}</span><span class="qt">${nProcSum(g[k])}${nProcSum(g[k])!==g[k].length?` (${g[k].length} cards)`:""} · ~${g[k].reduce((s,t)=>s+t._tempo,0)}min</span></div>`
+    h+=`<div class="grupo-t"${k===0.25?' style="color:#6B4FBF"':""}><span>${rot[k]}${k===0.25?' <span style="font-weight:400;font-size:10.5px;color:var(--gray)">— pareceres de colegas que estão na sua mesa para corrigir; não são tarefas suas</span>':""}</span><span class="qt">${nProcSum(g[k])}${nProcSum(g[k])!==g[k].length?` (${g[k].length} cards)`:""} · ~${g[k].reduce((s,t)=>s+t._tempo,0)}min</span></div>`
       +g[k].map(t=>cardTarefa(t,false,true)).join("");});
   alvo.innerHTML=algum?h:`<div class="vazio"><div style="font-size:30px">&#127881;</div>
     <p style="font-weight:600;margin-top:8px">Nenhuma tarefa pendente!</p></div>`;
@@ -3348,7 +3365,7 @@ function abrirFollowupDia(){
     +`<button class="btn btp btw" style="margin-top:10px" onclick="fecharModal2();iniciarFollowup()">&#128222; Começar follow-up (liga o relógio)</button>`);
 }
 function renderKanban(lista){
-  const cols=[[0,"&#9888;&#65039; Prazo fatal","#F5C6C2"],[0.5,"&#128204; Fixas do dia","#CFE5E0"],
+  const cols=[[0,"&#9888;&#65039; Prazo fatal","#F5C6C2"],[0.25,"&#9999;&#65039; Correções p/ você","#E6DDF5"],[0.5,"&#128204; Fixas do dia","#CFE5E0"],
               [1,"&#128308; Imediatas","#FCE4D6"],[2,"&#128992; Urgentes","#FFF2CC"],
               [3,"&#128309; Hoje","#DBEAFE"],[4,"&#128995; Agendadas","#EDE9FE"]];
   return `<div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:8px">`+cols.map(([k,rot,bg])=>{
@@ -3358,7 +3375,7 @@ function renderKanban(lista){
       ${k===0&&E._fuCard?`<div class="tc u3" style="margin-bottom:6px;border-left:4px solid #1F4E79;background:#EEF3F9" onclick="abrirFollowupDia()">
         <div style="flex:1;min-width:0"><div class="tcc">&#128640; Comece por aqui — &#128222; Follow-up</div>
         <div class="tco">${E._fuCard.naRua} na rua · ${fmtMin(E._fuCard.min)}</div></div></div>`:""}
-      ${ct.map(t=>`<div class="tc ${k===0?"uF":k===0.5?"uP":"u"+k}" style="margin-bottom:6px" onclick="abrirTarefa('${esc(t.id_tarefa)}')">
+      ${ct.map(t=>`<div class="tc ${k===0?"uF":k===0.25?"uC":k===0.5?"uP":"u"+k}" style="margin-bottom:6px" onclick="abrirTarefa('${esc(t.id_tarefa)}')">
         <div style="flex:1;min-width:0"><div class="tcc">${esc(t.cliente)}</div>
         <div class="tco">${esc(t.operacao||"")}</div>
         ${k===1&&dataLanc(t)?`<div class="tco" style="color:${dataLanc(t)===brData(hojeISO())?"var(--dani)":"var(--red)"};font-weight:700">lançada ${dataLanc(t)}</div>`:""}
@@ -7515,7 +7532,7 @@ async function telaDiario(dia){
       // como atraso dela (Bruna, 17/11/2026), mesmo sem tarefa própria no dia
       const corrV=ts.filter(t=>t._corrVencida&&loginDe(t.correcao_head||"")===n);
       if(!atv.length&&!corrV.length)return;
-      const p=montarPlanoDia(n,atv,reunD,hist,propsD);
+      const p=montarPlanoDia(n,atv,reunD,hist,propsD,corrigirDe(ts,n));
       const c=corDe(n);
       hDia+=`<details class="det"><summary><b style="color:${c.text}">${esc(n)}</b> — hoje: <b>${nProcSum(p.plano)}</b> (&asymp;${fmtMin(p.planejado)} de ${fmtMin(p.capDisp)})${p.reservaPros?` · &#127919;${fmtMin(p.reservaPros)}`:""}${p.reservaFu?` · &#128222;${fmtMin(p.reservaFu)}`:""} · fila: <b style="color:${p.fila.length?"var(--red)":"var(--green)"}">${nProcSum(p.fila)}</b>${p.fila.length?` (&asymp;${fmtMin(p.filaMin)})`:""}${corrV.length?` · <b style="color:var(--red)">&#9999; ${corrV.length} correção(ões) vencida(s)</b>`:""}</summary>
         <div style="padding:6px 10px">
@@ -7523,7 +7540,7 @@ async function telaDiario(dia){
           +corrV.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${esc(t.cliente)} · ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">de ${esc(t.assessor||"")}</span></span><span class="tdy ov">${-t._corrRetDias}d</span></div>`).join(""):""}
         ${PLANO_PILOTO.includes(n)?`<button class="btn btx btsm" style="margin-bottom:6px" onclick="planoDiaModal('${n}')">&#129517; Plano do dia comercial (piloto)</button>`:""}
         <div style="font-size:11px;font-weight:700;color:var(--navy);margin-bottom:3px">Cobrado para hoje</div>
-        ${p.plano.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${t._urg===0?"&#9888;&#65039; ":t._urg===0.5?"&#128204; ":t._urg===1?"&#9889; ":""}${esc(t.cliente)} · ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">&#9201;${t._tempo}min</span></span>${atrasoDias(t)>0?`<span class="tdy ov">${atrasoDias(t)}d atraso</span>`:""}</div>`).join("")||'<div style="font-size:12px;color:var(--gray);padding:4px 0">nada além dos blocos fixos</div>'}
+        ${p.plano.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${t._urg===0?"&#9888;&#65039; ":t._urg===0.25?"&#9999;&#65039; corrigir p/ "+esc(t.assessor||"?")+" · ":t._urg===0.5?"&#128204; ":t._urg===1?"&#9889; ":""}${esc(t.cliente)} · ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">&#9201;${t._tempo}min</span></span>${atrasoDias(t)>0?`<span class="tdy ov">${atrasoDias(t)}d atraso</span>`:""}</div>`).join("")||'<div style="font-size:12px;color:var(--gray);padding:4px 0">nada além dos blocos fixos</div>'}
         ${p.fila.length?`<div style="font-size:11px;font-weight:700;color:var(--gray);margin:6px 0 3px">Na fila — não coube no dia (${p.fila.length}, mais atrasada primeiro)</div>`+
           p.fila.map(t=>`<div class="linha-item"><span style="cursor:pointer;font-size:12px" onclick="abrirTarefa('${esc(t.id_tarefa)}')">${esc(t.cliente)} · ${esc(t.operacao||"")}${atrasoDias(t)>0?` <span class="tag ti">${atrasoDias(t)}d vencida</span>`:""}</span>
           <button class="btn bts btsm" title="Tornar IMEDIATA: entra no plano de hoje na frente" onclick='furarFila(${JSON.stringify(t.id_tarefa)},${t.linha},${JSON.stringify(t.id_cliente||"")})'>&#9889; p/ hoje</button></div>`).join(""):""}
@@ -8016,7 +8033,7 @@ async function telaCentral(){
       <div style="font-size:11px;color:var(--gray);margin-bottom:6px">Mesma régua da tela de cada um (capacidade − reuniões − trabalhado − prospecção − follow-up). Verde = o sistema está cobrando HOJE. Vermelho = não coube no dia — o ⚡ fura a fila.</div>
       ${Object.keys(porAss).length?Object.entries(porAss).sort((a2,b2)=>b2[1].length-a2[1].length).map(([ass2,lst])=>{
         const atvA=ts.filter(t=>loginDe(t.assessor||"")===ass2&&t.id_tarefa&&!t._emCorrecao&&!t._delegada);
-        let pl=null;try{pl=montarPlanoDia(ass2,atvA,reuC,histHj,props);}catch(_e){}
+        let pl=null;try{pl=montarPlanoDia(ass2,atvA,reuC,histHj,props,corrigirDe(ts,ass2));}catch(_e){}
         const idsHoje=new Set((pl?pl.plano:[]).map(t=>t.id_tarefa));
         const idsFila=new Set((pl?pl.fila:[]).map(t=>t.id_tarefa));
         const hoje2=lst.filter(t=>idsHoje.has(t.id_tarefa));
@@ -8696,7 +8713,7 @@ async function telaRadarEquipe(){
   let alguma=false;
   OPERACIONAIS.filter(n=>!geridas.includes(n)).forEach(n=>{
     const atv=ativasDe(n);if(!atv.length)return;
-    let p;try{p=montarPlanoDia(n,atv,reuR,histR,propsR);}catch(e){return;}
+    let p;try{p=montarPlanoDia(n,atv,reuR,histR,propsR,corrigirDe(ts,n));}catch(e){return;}
     const filaV=p.fila.filter(t=>atrasoDias(t)>0);
     if(!filaV.length)return;
     alguma=true;const c=corDe(n);
@@ -8713,14 +8730,14 @@ async function telaRadarEquipe(){
   // ---- o dia de cada gerida, em detalhe (plano + fila + ações de gestão)
   geridas.forEach(g=>{
     const atv=ativasDe(g);
-    let p=null;try{p=montarPlanoDia(g,atv,reuR,histR,propsR);}catch(e){}
+    let p=null;try{p=montarPlanoDia(g,atv,reuR,histR,propsR,corrigirDe(ts,g));}catch(e){}
     const c=corDe(g);
     h+=`<div class="painel" style="border-left:4px solid ${c.border||"var(--navy)"}">
       <div class="bloco-t" style="color:${c.text}">&#128100; ${esc(g)} — o dia de hoje em detalhe</div>`;
     if(!p){h+=`<div class="vazio">Sem tarefas ativas.</div></div>`;return;}
     if(p.exclusivo)h+=`<div class="aviso info" style="margin:4px 0">&#128274; Dia exclusivo: o dia inteiro é uma tarefa só (${esc(p.exclusivo.operacao||"")}) — nada mais entra até finalizar.</div>`;
     h+=`<div style="font-size:11px;color:var(--gray);margin-bottom:5px">Plano de hoje: <b>${p.plano.length}</b> tarefa(s) (&asymp;${fmtMin(p.planejado)} de ${fmtMin(p.capDisp)} livres)${p.reservaPros?` &middot; &#127919;${fmtMin(p.reservaPros)} prospecção`:""}${p.reservaFu?` &middot; &#128222;${fmtMin(p.reservaFu)} follow-up`:""}</div>`
-      +(p.plano.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${t._urg===0?"&#9888;&#65039; ":t._urg===0.5?"&#128204; ":t._urg===1?"&#9889; ":""}${esc(t.cliente)} &middot; ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">&#9201;${t._tempo}min</span></span>${atrasoDias(t)>0?`<span class="tdy ov">${atrasoDias(t)}d atraso</span>`:""}</div>`).join("")
+      +(p.plano.map(t=>`<div class="linha-item" style="cursor:pointer" onclick="abrirTarefa('${esc(t.id_tarefa)}')"><span style="font-size:12px">${t._urg===0?"&#9888;&#65039; ":t._urg===0.25?"&#9999;&#65039; corrigir p/ "+esc(t.assessor||"?")+" · ":t._urg===0.5?"&#128204; ":t._urg===1?"&#9889; ":""}${esc(t.cliente)} &middot; ${esc(t.operacao||"")} <span style="color:var(--gray);font-size:10px">&#9201;${t._tempo}min</span></span>${atrasoDias(t)>0?`<span class="tdy ov">${atrasoDias(t)}d atraso</span>`:""}</div>`).join("")
         ||'<div style="font-size:12px;color:var(--gray);padding:4px 0">nada além dos blocos fixos</div>');
     if(p.fila.length)h+=`<div style="font-size:11px;font-weight:700;color:var(--gray);margin:6px 0 3px">Na fila — não coube no dia (${p.fila.length}, mais atrasada primeiro)</div>`
       +p.fila.slice(0,25).map(t=>`<div class="linha-item"><span style="cursor:pointer;font-size:12px" onclick="abrirTarefa('${esc(t.id_tarefa)}')">${esc(t.cliente)} &middot; ${esc(t.operacao||"")}${atrasoDias(t)>0?` <span class="tag ti">${atrasoDias(t)}d vencida</span>`:""}</span>
