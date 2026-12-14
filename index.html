@@ -881,6 +881,7 @@ const L = {  // modo local (servidor de teste na máquina)
   negociacao(d){return this.f("/api/negociacao",P(d));},
   propostaUpdate(d){return this.f("/api/proposta_update",P(d));},
   propostaFechar(d){return this.f("/api/proposta_fechar",P(d));},
+  propostaFecharParte(d){return this.f("/api/proposta_fechar_parte",P(d));},
   propostaRecusar(d){return this.f("/api/proposta_recusar",P(d));},
   propostaApagar(id){return this.f("/api/proposta_apagar",P({id_proposta:id}));},
   clienteUpdate(id,campos){return this.f("/api/cliente_update",P({id_cliente:id,campos}));},
@@ -1246,6 +1247,12 @@ const S = {
     okS(await supa.from("propostas").update(u).eq("id_proposta",d.id_proposta));
     if(d.id_cliente)await rpcS("converter_cliente_oficial",{p_id_cliente:d.id_cliente});
     return{ok:true};},
+  // fechou em parte (sql/207): cria o registro do que fechou e deixa a original só com o restante
+  async propostaFecharParte(d){
+    const novo=await rpcS("proposta_fechar_parte",{p_id:d.id_proposta,p_fechados:d.fechados,p_restante:d.restante,
+      p_na:d.na||"",p_valor:d.valor,p_valor_num:d.valor_num,p_cond:d.cond||"",p_valor_rest:d.valor_rest,
+      p_valor_rest_num:d.valor_rest_num,p_log:d.log,p_dt:d.dt});
+    return{ok:true,novo};},
   async clienteUpdate(id,campos){okS(await supa.from("clientes").update(campos).eq("id_cliente",id));return{ok:true};},
   async clienteCadastro(id,nome,doc){const ok=await rpcS("editar_cliente_cadastro",{p_id:id,p_nome:nome,p_doc:doc||""});
     if(!ok)throw new Error("cliente não encontrado");return{ok:true};},
@@ -8085,9 +8092,18 @@ async function telaCentral(){
         ${apVisiveis.map(n=>{const d2=fuAp[n];return `<br>&#8226; <b>${esc(n)}</b>: ${d2?`${fmtMin(d2.min)} em ${d2.dias.size} dia(s) — média ${fmtMin(Math.round(d2.min/Math.max(1,d2.dias.size)))}/dia ativo`:"ainda sem medições (16 dias)"}`;}).join("")}</div>
       ${minhasProps.length?minhasProps.slice(0,10).map(p2=>{const dp=diasParada(p2);
         return `<div class="linha-item" style="cursor:pointer" onclick='abrirNegociacao(${JSON.stringify(p2.id_proposta)})'>
-        <span><b>${esc(p2.cliente)}</b> · ${p2.valor_mes?`<b style="color:var(--green)">R$ ${esc(p2.valor_mes)} no mês</b> <span style="font-size:10px;color:var(--gray)">(contrato R$ ${esc(p2.valor||"0")})</span>`:`R$ ${esc(p2.valor||"0")} <span class="tag td2" title="quanto entra NESTE mês? informe na Negociação">&#128181; parcela?</span>`} · ${esc(p2.status||"")}</span>
+        <span><b>${esc(p2.cliente)}</b> · ${p2.valor_mes?`<b style="color:var(--green)">R$ ${esc(p2.valor_mes)} no mês</b> <span style="font-size:10px;color:var(--gray)">(contrato R$ ${esc(p2.valor||"0")})</span>`:`R$ ${esc(p2.valor||"0")} <span class="tag td2" title="quanto entra NESTE mês? informe na Negociação">&#128181; parcela?</span>`} · ${esc(p2.status||"")}${servicosFechadosDe(p2).length?` · <b style="color:#1B5E20">&#9681; fechou ${esc(servicosFechadosDe(p2).join(", "))}</b>`:""}</span>
         <span style="font-size:11px;color:${dp>=7?"var(--red)":"var(--gray)"}">${dp!==null?dp+"d sem movimento":""}</span></div>`;}).join("")
         :'<div class="vazio">Nenhuma proposta sua na rua.</div>'}</div>
+    ${(()=>{const parc=(props||[]).filter(p2=>servicosFechadosDe(p2).length&&String(p2.fechada||"")!=="SIM"&&!/recusad/i.test(String(p2.status||"")))
+        .sort((a2,b2)=>String(b2.fechada_parcial_dt||"").localeCompare(String(a2.fechada_parcial_dt||"")));
+      return `<div class="painel">
+        <div class="bloco-t">&#9681; Fechadas em parte — aguardando o restante (${parc.length})</div>
+        ${parc.length?parc.map(p2=>`<div class="linha-item" style="cursor:pointer" onclick='abrirNegociacao(${JSON.stringify(p2.id_proposta)})'>
+          <span><b>${esc(p2.cliente)}</b> · fechou <b style="color:var(--green)">${esc(servicosFechadosDe(p2).join(", "))}</b>${servicosNaDe(p2).length?` · não se aplica: ${esc(servicosNaDe(p2).join(", "))}`:""}
+          <br><span style="font-size:11px;color:var(--amber)">segue em tratativa: ${esc(servicosTratativa(p2).join(", ")||"—")}</span></span>
+          <span style="font-size:11px;color:var(--gray);text-align:right">${p2.fechada_parcial_dt?"desde "+brData(p2.fechada_parcial_dt)+"<br>":""}resp.: ${esc(p2.responsavel||p2.quem_pediu||p2.executor||"—")}</span></div>`).join("")
+        :'<div class="vazio">Nenhuma proposta fechada em parte.</div>'}</div>`;})()}
     ${quadroLembretes(lembs||[])}
     <div id="tric-box"></div>`;
   carregarTricount();
@@ -10279,7 +10295,7 @@ function prospecChipsAuto(id){
     if(String(p.fechada||"")==="SIM")
       chips.push(`<span class="tag" style="background:var(--green);color:white">&#127942; ${esc(p.produtos||"proposta")} — fechada${p.fechada_dt?" em "+brData(p.fechada_dt):""}</span>`);
     else if(!/recusad/i.test(String(p.status||"")))
-      chips.push(`<span class="tag" style="background:var(--amber);color:white">&#129309; ${esc(p.produtos||"proposta")} em tratativa — ${esc(p.status||"")}${quem?" (com "+esc(quem)+")":""}</span>`);});
+      chips.push(`<span class="tag" style="background:var(--amber);color:white">&#129309; ${esc(servicosFechadosDe(p).length?"fechou "+servicosFechadosDe(p).join(", ")+" · tratativa: "+servicosTratativa(p).join(", "):(p.produtos||"proposta")+" em tratativa")} — ${esc(p.status||"")}${quem?" (com "+esc(quem)+")":""}</span>`);});
   (((E._abPed||{})[id])||[]).forEach(a=>{
     if(a.status==="PENDENTE")chips.push(`<span class="tag" style="background:var(--amber-lt);color:#7F6000">&#128587; ${esc(a.operacao)} — pedido de ${esc(a.solicitante)} aguardando a head${a.criado_dt?" desde "+brData(a.criado_dt):""}</span>`);
     else if(a.status==="APROVADO"){const r=abReserva(a,E._props||[]);
@@ -10420,7 +10436,7 @@ async function abordagemCentral(){
         if(String(pr.fechada||"")==="SIM")
           L.push("🏆 "+esc(pr.produtos||"proposta")+" — <b>FECHADA</b>"+(pr.fechada_dt?" em "+brData(pr.fechada_dt):"")+(quem?" · resp.: <b>"+esc(quem)+"</b>":""));
         else if(!/recusad/i.test(String(pr.status||""))){
-          L.push("🤝 "+esc(pr.produtos||"proposta")+" — "+esc(pr.status||"em tratativa")+" · resp.: <b>"+esc(quem||"—")+"</b>"+(String(pr.data_retorno||"").trim()?" · retorno: "+esc(pr.data_retorno):""));
+          L.push("🤝 "+(servicosFechadosDe(pr).length?"◑ fechou "+esc(servicosFechadosDe(pr).join(", "))+" · tratativa: "+esc(servicosTratativa(pr).join(", ")):esc(pr.produtos||"proposta"))+" — "+esc(pr.status||"em tratativa")+" · resp.: <b>"+esc(quem||"—")+"</b>"+(String(pr.data_retorno||"").trim()?" · retorno: "+esc(pr.data_retorno):""));
           const log=String(pr.negociacao_log||"").split("\n").map(s=>s.trim()).filter(Boolean);
           if(log.length){const u=log[log.length-1];L.push("&nbsp;&nbsp;↳ último follow-up: "+esc(u.length>130?u.slice(0,130)+"…":u));}
           const dr=diasReserva(pr);
@@ -11255,6 +11271,7 @@ function desenhaProps(){
         ${p.link_sharepoint?` · <a href="${esc(p.link_sharepoint)}" target="_blank" style="color:var(--dani)">&#128193; Levantamento</a>`:""}</div>
       ${p.cond_atual||p.valor_atual?`<div style="font-size:11px;margin-top:5px;background:var(--amber-lt);border-radius:7px;padding:5px 8px;color:#7A5C00"><b>&#129309; Condições atuais:</b> ${p.valor_atual?"R$ "+esc(p.valor_atual)+" · ":""}${esc(p.cond_atual||"")}</div>`:""}
       ${p.proximo_passo||p.data_retorno?`<div style="font-size:11px;margin-top:4px;color:var(--navy)"><b>&#9193; Próximo passo:</b> ${esc(p.proximo_passo||"—")}${p.data_retorno?" · retorno "+esc(p.data_retorno):""}</div>`:""}
+      ${tagFechadaParte(p)}
       ${baixada&&p.motivo_perda?`<div style="font-size:11px;margin-top:5px;background:#FBEBEA;border-radius:7px;padding:5px 8px;color:#7B1D1D"><b>&#10007; Motivo da recusa:</b> ${esc(p.motivo_perda)}</div>`:""}
       ${podeMexer?`<div class="linha-acao">
         <button class="btn btp btsm" onclick='abrirNegociacao(${JSON.stringify(p.id_proposta)})'>&#128172; Negociação${nLog?` (${nLog})`:""}</button>
@@ -11362,6 +11379,67 @@ async function confirmarFechamento(id){
   toast(jaCasa?"Negócio fechado por R$ "+vTxt+" — este já era cliente da casa.":"Negócio fechado por R$ "+vTxt+"! Cliente agora é oficial.","ok");
   fecharModal2();recarregarTelaAtual();
 }
+// fechou em parte (sql/206): ex. Êxito fechou, Garantias não se aplicam, Contabilize segue em tratativa.
+// A proposta continua aberta (fechada não vira SIM); só guarda o que já fechou.
+function servicosDe(p){return String(p.produtos||"").split(",").map(x=>x.trim()).filter(Boolean);}
+function servicosFechadosDe(p){return String(p.servicos_fechados||"").split(",").map(x=>x.trim()).filter(Boolean);}
+function servicosNaDe(p){return String(p.servicos_na||"").split(",").map(x=>x.trim()).filter(Boolean);}
+function servicosTratativa(p){const feitos=new Set([...servicosFechadosDe(p),...servicosNaDe(p)]);return servicosDe(p).filter(s=>!feitos.has(s));}
+function tagFechadaParte(p){
+  const f=servicosFechadosDe(p);if(!f.length||String(p.fechada||"")==="SIM")return "";
+  const t=servicosTratativa(p);
+  return `<div style="font-size:11px;margin-top:5px;background:#E8F5E9;border-radius:7px;padding:5px 8px;color:#1B5E20"><b>&#9681; Fechada em parte${p.fechada_parcial_dt?" em "+brData(p.fechada_parcial_dt):""}:</b> ${esc(f.join(", "))}${t.length?" · <b>segue em tratativa:</b> "+esc(t.join(", ")):""}</div>`;}
+// ◑ fechamento parcial DENTRO da Negociação (Bruna: "quero atualizar por ali, sem botão novo")
+// mostra o que já fechou e o que segue em tratativa; enquanto houver tratativa + mais de um serviço,
+// deixa registrar mais um fechamento parcial a partir do restante
+function blocoFechamentoParte(p){
+  if(p.fechada==="SIM"||String(p.fechada||"")==="SIM")return "";
+  const itens=servicosTratativa(p),jaF=servicosFechadosDe(p),jaNa=servicosNaDe(p);
+  const resumo=(jaF.length||jaNa.length)?`<div style="font-size:12px;background:#E8F5E9;border-radius:8px;padding:7px 10px;color:#1B5E20;margin-top:4px">
+      <b>&#9681; Já fechado:</b> ${esc(jaF.join(", ")||"—")}${jaNa.length?` · <span style="color:var(--gray)">não se aplica: ${esc(jaNa.join(", "))}</span>`:""}
+      ${itens.length?`<br><b style="color:#7A5C00">&#9203; Segue em tratativa:</b> ${esc(itens.join(", "))}`:""}
+      ${p.fechada_parcial_dt?`<div style="font-size:10.5px;color:var(--gray)">primeiro fechamento parcial em ${brData(p.fechada_parcial_dt)} — o que fechou virou negócio fechado próprio</div>`:""}</div>`:"";
+  if(!itens.length)return `<div class="bloco-t" style="margin-top:8px">&#9681; Fechamento parcial</div>${resumo}
+    <div style="font-size:11px;color:var(--gray);margin-top:3px">Tudo que estava em tratativa já foi resolvido — para fechar o negócio inteiro use <b>Fechada (vira cliente)</b> na lista.</div>`;
+  if(!(servicosDe(p).length>1||jaF.length))return "";
+  return `<div class="bloco-t" style="margin-top:8px">&#9681; Fechamento parcial</div>${resumo}
+    <div style="font-size:11px;color:var(--gray);margin:4px 0">Marque o que aconteceu com cada serviço ainda em tratativa. O que fechou vira um negócio fechado próprio; esta proposta fica só com o restante.</div>
+    ${itens.map((s,i)=>`<div class="linha-acao" style="align-items:center;gap:8px;margin-bottom:5px">
+        <b style="flex:1;font-size:13px">${esc(s)}</b>
+        <select class="fsel" id="fpar-${i}">
+          <option value="tratativa">&#9203; Segue em tratativa</option>
+          <option value="fechado">&#10004; Fechado</option>
+          <option value="na">&#10006; Não se aplica</option>
+        </select></div>`).join("")}
+    <div class="linha-acao" style="align-items:center;gap:6px;margin-top:4px">
+      <label style="font-size:11px">Fechado — valor R$ *</label><input class="fsel" id="fpar-val" style="width:110px" placeholder="0,00">
+      <label style="font-size:11px">forma de pagamento:</label><input class="fsel" id="fpar-cond" style="flex:1" value="${esc(p.cond_atual||p.cond_pagamento||"")}"></div>
+    <div class="linha-acao" style="align-items:center;gap:6px;margin-top:4px">
+      <label style="font-size:11px">Restante em tratativa — valor R$ *</label><input class="fsel" id="fpar-rest" style="width:110px" placeholder="0,00"></div>
+    <button class="btn btg btsm" style="margin-top:6px" onclick='confirmarFechamentoParte(${JSON.stringify(p.id_proposta)})'>&#9681; Registrar fechamento parcial</button>`;
+}
+async function confirmarFechamentoParte(id){
+  const p=E._propMap[id];if(!p)return;
+  const fech=[],na=[],trat=[];
+  servicosTratativa(p).forEach((s,i)=>{const v=ge("fpar-"+i).value;(v==="fechado"?fech:v==="na"?na:trat).push(s);});
+  if(!fech.length){toast("Marque ao menos um serviço como Fechado.","erro");return;}
+  if(!trat.length){toast("Nada ficou em tratativa — use Fechada (vira cliente) para fechar o negócio inteiro.","erro");return;}
+  const vTxt=(ge("fpar-val").value||"").trim(),v=numBR(vTxt);
+  if(!v||v<=0){toast("Informe o valor do que fechou.","erro");return;}
+  const condF=(ge("fpar-cond").value||"").trim();
+  const rTxt=(ge("fpar-rest").value||"").trim(),rv=numBR(rTxt);
+  if(!rv||rv<=0){toast("Informe o valor que ainda segue em tratativa.","erro");return;}
+  const hora=new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+  const linha=`${brHoje()} ${hora} — ${E.perfil.nome_sistema}: ◑ FECHOU EM PARTE: ${fech.join(", ")} por R$ ${vTxt}${condF?" · "+condF:""}${na.length?" · não se aplica: "+na.join(", "):""} · segue em tratativa: ${trat.join(", ")} por R$ ${rTxt}`;
+  try{const r=await DB.propostaFecharParte({id_proposta:id,id_cliente:p.id_cliente||"",
+    fechados:fech.join(", "),restante:trat.join(", "),na:[...servicosNaDe(p),...na].join(", "),
+    valor:vTxt,valor_num:v,cond:condF,valor_rest:rTxt,valor_rest_num:rv,
+    dt:p.fechada_parcial_dt||hojeISO(),
+    log:linha+(p.negociacao_log?"\n"+p.negociacao_log:"")});
+    toast("Fechado em parte: "+fech.join(", ")+" virou negócio fechado; "+trat.join(", ")+" segue em tratativa.","ok");}
+  catch(e){toast("Erro: "+e.message,"erro");return;}
+  fecharModal2();recarregarTelaAtual();
+}
 function abrirNegociacao(id){
   const p=E._propMap[id];if(!p)return;
   if(p.detalhes_visiveis===false){
@@ -11392,6 +11470,7 @@ function abrirNegociacao(id){
       <button class="btn btp btsm" style="margin-top:5px" onclick='corrigirProposta(${JSON.stringify(id)})'>&#128190; Salvar correção</button></div>
     ${p.valor_atual||p.cond_atual?`<div class="bloco-t" style="margin-top:8px">Condições atuais</div>
       <div style="font-size:12px;background:var(--amber-lt);border-radius:8px;padding:8px 11px;color:#7A5C00"><b>${p.valor_atual?"R$ "+esc(p.valor_atual):"(valor original)"}</b> · ${esc(p.cond_atual||"—")}</div>`:""}
+    ${blocoFechamentoParte(p)}
     <div class="bloco-t" style="margin-top:8px">Linha do tempo</div>
     ${p.negociacao_log?`<div style="font-size:11px;line-height:1.5;background:white;border:1px solid var(--border);border-radius:8px;padding:8px 11px;white-space:pre-wrap;max-height:150px;overflow:auto">${esc(p.negociacao_log)}</div>`:'<div style="font-size:12px;color:var(--gray)">Nenhuma rodada ainda.</div>'}
     <div class="bloco-t" style="margin-top:10px">Registrar rodada</div>
@@ -13091,6 +13170,11 @@ async function biImportarExec(){
       const m=String(v||"").match(/(\d{2})\/(\d{2})\/(\d{4})/);
       return m?`${m[3]}-${m[2]}-${m[1]}`:null;};
     const nu=v=>{if(v==null||v==="")return null;
+      // 14/12/2026 2ª rodada: o B.I. formata dinheiro de um jeito que o leitor
+      // enxerga como DATA (perto de 1899) — convertemos a data de volta para o
+      // número original (serial do Excel: dias desde 30/12/1899)
+      if(v instanceof Date){const n=(v.getTime()-new Date(1899,11,30).getTime())/864e5;
+        return(n>=0&&n<1e7)?String(Math.round(n*100)/100):null;}
       if(typeof v==="number")return isNaN(v)?null:String(v);
       let s=String(v).split("(")[0].replace(/[^\d.,-]/g,"");
       if(!s)return null;
