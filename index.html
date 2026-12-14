@@ -3246,7 +3246,9 @@ async function telaMinhas(){
   h+=`<div id="mt-corrigir"></div>`;
   ge("conteudo").innerHTML=h;
   desenhaMinhas();
-  if(E.perfil.head_sim||CORR_HEADS.includes(nome))painelParaCorrigir("mt-corrigir");
+  // só heads: para Malu/Madu/Ygor as correções já estão no bloco próprio do
+  // plano (abaixo dos fatais) e o cartão tem o botão de devolver — sem duplicar
+  if(E.perfil.head_sim)painelParaCorrigir("mt-corrigir");
   checarResumosPendentes(reun);
 }
 // cartão de cobrança da TAX (no topo do Minhas, junto do Follow-up) — o assessor
@@ -3454,7 +3456,7 @@ async function devolverCorrecaoGo(id,linha){
     await DB.correcaoDevolver({id_tarefa:id,linha:linha,id_cliente:t.id_cliente});
   }catch(e){toast("Erro: "+e.message,"erro");return;}
   toast(txt?"Devolvida ao assessor — orientação registrada no card!":"Devolvida ao assessor (imediato)!","ok");
-  fecharModal2();recarregar();
+  fecharModal2();fecharModal();recarregar();
 }
 // 👥 Repassar correção (Bruna, 29/10/2026): head manda a correção — vencida ou
 // não — para quem tiver fôlego, sem devolver ao assessor e sem perder o rastro
@@ -3631,7 +3633,11 @@ function desenharCard(t,hist){
       &#9999;&#65039; <b style="color:#6B4FBF">Em correção com ${esc(t.correcao_head)}</b>
       ${t.correcao_data_dt?` · enviada ${brData(String(t.correcao_data_dt).slice(0,10))}`:""}${t.correcao_retorno_dt?` · devolver até <b>${brData(t.correcao_retorno_dt)}</b>`:""}
       ${t.correcao_link?(urlPasta(t.correcao_link)?` · <a href="${esc(urlPasta(t.correcao_link))}" target="_blank" onclick="salvarPastaSeVazia('${esc(t.id_cliente||"")}','${esc(urlPasta(t.correcao_link))}')" style="color:var(--dani);font-weight:700">&#128193; Abrir a pasta (SharePoint)</a>`:` · <span style="color:var(--gray)" title="${esc(t.correcao_link)}">&#128206; ${/anex/i.test(t.correcao_link)?"arquivo anexado nesta tarefa (veja em Documentos, abaixo)":"link enviado: "+esc(String(t.correcao_link).slice(0,60))}</span>`):' · <span style="color:var(--gray)">sem link/arquivo indicado no envio</span>'}
-      ${t.correcao_justif?`<br><span style="font-size:11.5px;color:var(--gray)">obs. do assessor: ${esc(t.correcao_justif)}</span>`:""}</div>`:""}
+      ${t.correcao_justif?`<br><span style="font-size:11.5px;color:var(--gray)">obs. do assessor: ${esc(t.correcao_justif)}</span>`:""}
+      ${ehMeuNome(t.correcao_head)?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center">
+        <span style="font-size:11.5px;color:#6B4FBF;font-weight:700">Esta correção está com você${(t._corrRetDias!==null&&t._corrRetDias<0)?` — <span style="color:var(--red)">venceu há ${-t._corrRetDias}d</span>`:""}:</span>
+        <button class="btn btp btsm" onclick="devolverCorrecao('${esc(t.id_tarefa)}',${t.linha})">&#8617; Devolver ao assessor</button>
+        ${CHECKLIST_OPS[t.operacao]?`<button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','vc')" title="documento comercial elaborado pela IA, destinado ao cliente">&#10024; Parecer Word</button><button class="btn bts btsm" onclick="levBaixarSalvo('${esc(t.id_tarefa)}','interno')" title="tudo que o assessor preencheu + precificação — uso interno">&#128221; Levantamento Interno</button><button class="btn bts btsm" onclick="levVerDados('${esc(t.id_tarefa)}')" title="tudo que o assessor preencheu na ficha, campo a campo">&#128203; Dados</button>`:""}</div>`:""}</div>`:""}
     <div id="procs-box"></div>
     <div id="cli-extra" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
     <div id="grupo-box"></div>
