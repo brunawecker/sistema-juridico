@@ -6494,6 +6494,10 @@ function htmlPacote(extras,prefixo){
     <div style="font-size:10px;color:var(--gray);margin-top:4px">Cada uma vira um impulso próprio e volta individualmente para o dono ao ser finalizada.</div></div>`;
 }
 function abrirDelegar(){const t=E.atual;
+  // tarefa EM CORREÇÃO não vira impulso (Bruna, 14/12/2026 — caso Flex
+  // Tecidos: a corretora delegou "Corrigir PRDI" como impulso). Quem corrige
+  // devolve ao assessor; para trocar de corretor, a head repassa na Central.
+  if(t._emCorrecao){toast("Esta tarefa está EM CORREÇÃO"+(t.correcao_head?" com "+t.correcao_head:"")+" — correção não vira impulso. Quem corrige usa ↩ Devolver ao assessor; para passar a correção a outra pessoa, peça à head (Repassar na Central).","erro");return;}
   // tarefa com PRAZO FATAL não sai da mão do responsável (Bruna, 19/09/2026)
   if(t.prazo_fatal_dt){toast("Tarefa com PRAZO FATAL não pode ser delegada — quem cumpre é o assessor responsável. Está com a pessoa errada? Use 🔁 Pedir redirecionamento.","erro");return;}
   // UM impulso por card-mãe (Bruna, 13/10/2026): já existe? vira orientação
