@@ -2812,13 +2812,12 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     const rentFora=c=>{const n=rentDe(c);if(!n)return "";
       if(n.status===RENT_ST.DESC)return "DESC";
       if(n.status===RENT_ST.REVER&&String(n.voltar_em||"").slice(0,10)>=hjISO)return "ADI";return "";};
-    // 📋 providência tomada (Bruna, 12/12/2026): cliente com TAREFA de
-    // levantamento/proposta já lançada sai da faixa "SEM proposta" e vai para
-    // a linha "tarefa em andamento" — igual às que já têm proposta andando
+    // 📋 providência tomada (Bruna, 12/12/2026; endurecido em 14/12: "tire o
+    // Leandro"): cliente com TAREFA de levantamento/proposta ativa SOME do
+    // bloco Rentabilizar de vez — a tarefa já é a busca pela rentabilização
     const LEV_OPS=["Proposta Comercial - Parecer Tributário","Levantamento - sem proposta","Parecer de Novo Cliente","Proposta para franqueado"];
     const levDe={};(E.tarefas||[]).forEach(t=>{if(t.id_tarefa&&t.id_cliente&&LEV_OPS.includes(String(t.operacao||"").trim())&&!levDe[t.id_cliente])levDe[t.id_cliente]=t;});
     const peSem=pe.filter(c=>!c.prop&&!c.fechada_rec&&!rentFora(c)&&!levDe[c.id_cliente]);
-    const peLev=pe.filter(c=>!c.prop&&!c.fechada_rec&&!rentFora(c)&&levDe[c.id_cliente]);
     const peAdi=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="ADI");
     const peDesc=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="DESC");
     const peCom=pe.filter(c=>c.prop);
@@ -2836,9 +2835,6 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar agora</button></div>`;}).join("")}
       ${peDesc.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">🚫 <b>${esc(c.nome)}</b>${docTag(c)} — descartado em ${brData(String(n.criado||"").slice(0,10))}${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar à lista</button></div>`;}).join("")}</details>`:"";
-    const liLev=peLev.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">📋 Tarefa de levantamento em andamento (${peLev.length})</b> — providência tomada, acompanhe a tarefa:`
-      +peLev.map(c=>{const t=levDe[c.id_cliente];return `<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)} <span style="color:var(--gray);font-size:11px">(${esc(t.id_tarefa)} · ${esc(t.operacao||"")} · ${esc(t.assessor||"—")})</span>
-        <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirTarefa(${JSON.stringify(t.id_tarefa)})'>abrir tarefa</button></div>`;}).join("")+`</div>`:"";
     const liCom=peCom.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">⏳ Já têm proposta andando (${peCom.length})</b> — acompanhar, não relançar:`
       +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)} <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
         <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirNegociacao(${JSON.stringify(c.prop.id)})'>abrir</button></div>`).join("")+`</div>`:"";
@@ -2846,7 +2842,7 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
       +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button></div>`).join("")+`</div>`:"";
     acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
-      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b>${peLev.length?` · ${peLev.length} com tarefa`:""} · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liRent+liLev+liCom+liFec,
+      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liRent+liCom+liFec,
       why:`Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — para contar na linha HEADS, conduza sem apoio${({Bruna:" · alvo de dezembro: 4 conversões",Danielly:" · alvo de dezembro: 3 conversões",Eduarda:" · alvo de dezembro: 17 conversões"})[eu]||""}. Depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.`,
       bt:""});}
   // 2) 💳 negócio ganho sem pagar (da própria rua)
