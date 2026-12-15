@@ -2800,8 +2800,10 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
   const minhas=(props||[]).filter(p=>pddRespDe(p)===eu),rua=minhas.filter(propNaRua);
   const acoes=[];
   // 1) 💰 rentabilizar: espelho da aba "Novos sem PI" da análise ×  o funil
-  // (Bruna, 01/12): SEM proposta primeiro (atacar), depois as andando, e as
-  // fechadas recentes p/ conferir o PI no financeiro
+  // (Bruna, 01/12; enxugado 14-15/12): só o que pede AÇÃO — SEM proposta
+  // (atacar) e fechadas recentes (conferir o PI). Quem já tem tarefa de
+  // levantamento OU proposta andando some do bloco: a providência existe
+  // e vive no funil/Minhas Tarefas ("eu já fiz, não faz sentido seguir ali")
   const pe=(hd&&hd.pe_sem_pi)||[];
   if(pe.length){
     // 📝 anotação da head pelo próprio bloco (Bruna, 10/12/2026): "rever em" tira
@@ -2820,7 +2822,6 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
     const peSem=pe.filter(c=>!c.prop&&!c.fechada_rec&&!rentFora(c)&&!levDe[c.id_cliente]);
     const peAdi=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="ADI");
     const peDesc=pe.filter(c=>!c.prop&&!c.fechada_rec&&rentFora(c)==="DESC");
-    const peCom=pe.filter(c=>c.prop);
     const peFec=pe.filter(c=>c.fechada_rec&&!c.prop);
     // lista COMPLETA numa área rolável (Bruna, 01/12: "não consigo ver os 'e mais 8'")
     const liSem=peSem.length?`<div style="max-height:230px;overflow:auto;border:1px dashed var(--border);border-radius:8px;padding:4px 8px;margin-top:4px">`
@@ -2835,14 +2836,11 @@ function montaPlanoHead(eu,props,cls,hd,marcas,extra){
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar agora</button></div>`;}).join("")}
       ${peDesc.map(c=>{const n=rentDe(c);return `<div style="font-size:12px;margin-top:3px">🚫 <b>${esc(c.nome)}</b>${docTag(c)} — descartado em ${brData(String(n.criado||"").slice(0,10))}${String(n.texto||"").trim()?` <span style="color:var(--gray);font-size:11px">· ${esc(n.texto)}</span>`:""}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='rentVoltar(${JSON.stringify(c.id_cliente)},${JSON.stringify(c.nome||"")})'>↩ voltar à lista</button></div>`;}).join("")}</details>`:"";
-    const liCom=peCom.length?`<div style="font-size:12px;margin-top:6px"><b style="color:var(--navy)">⏳ Já têm proposta andando (${peCom.length})</b> — acompanhar, não relançar:`
-      +peCom.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)} <span style="color:var(--gray);font-size:11px">(${esc(c.prop.id)} · ${esc(String(c.prop.status||""))} · conduz: ${esc(c.prop.resp||"—")})</span>
-        <button class="btn bts btsm" style="padding:2px 7px" onclick='abrirNegociacao(${JSON.stringify(c.prop.id)})'>abrir</button></div>`).join("")+`</div>`:"";
     const liFec=peFec.length?`<div style="font-size:12px;margin-top:5px"><b style="color:var(--green)">✅ Proposta fechada há pouco (${peFec.length})</b> — falta só conferir se o PI entrou no financeiro:`
       +peFec.map(c=>`<div style="font-size:12px;margin-top:2px">• <b>${esc(c.nome)}</b>${docTag(c)}
         <button class="btn bts btsm" style="padding:2px 7px" onclick='irParaCliente(${JSON.stringify(c.id_cliente)})'>abrir</button></div>`).join("")+`</div>`:"";
     acoes.push({ch:"h:pe",ico:"💰",cor:"var(--red)",
-      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b> · ${peCom.length} andando${peFec.length?` · ${peFec.length} fechada(s)`:""}`+liSem+liRent+liCom+liFec,
+      t:`<b>Rentabilizar — novos/PE sem PI da sua carteira:</b> <b style="color:var(--red)">${peSem.length} SEM proposta</b>${peFec.length?` · ${peFec.length} fechada(s) — conferir PI`:""}`+liSem+liRent+liFec,
       why:`Prioridade nº 1 da régua: pagou para entrar e não gera recorrência. A 1ª oportunidade é SUA — para contar na linha HEADS, conduza sem apoio${({Bruna:" · alvo de dezembro: 4 conversões",Danielly:" · alvo de dezembro: 3 conversões",Eduarda:" · alvo de dezembro: 17 conversões"})[eu]||""}. Depois de 60 dias sem virar PI, o não pagante cai na fila de reativação dos assessores.`,
       bt:""});}
   // 2) 💳 negócio ganho sem pagar (da própria rua)
