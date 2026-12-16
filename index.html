@@ -1129,7 +1129,7 @@ const S = {
     const ok=await rpcS("reabrir_caso",{p_id_enc:x.id_encerrado,p_linha:x.linha,p_nova_tarefa:nova,p_check:x.check,p_proximo:x.proximo,p_assessor:x.assessor||null});
     if(!ok)throw new Error("não foi possível reabrir");return{ok:true};},
   // destino automático no banco (sql/204): devolve {corretor, motivo, retorno}
-  async correcaoEnviar(t,x){return okS(await supa.rpc("correcao_enviar",{p_id_tarefa:t.id_tarefa,p_link:x.link||"",p_justif:x.justificativa||""}));},
+  async correcaoEnviar(t,x){return okS(await supa.rpc("correcao_enviar",{p_id_tarefa:t.id_tarefa,p_link:x.link||"",p_justif:x.justificativa||"",p_head:x.head||null}));},
   async correcaoDestino(id){return okS(await supa.rpc("correcao_destino",{p_id_tarefa:id}));},
   async correcaoPuxar(t){const ret=somaDiasUteis(new Date(),1).toISOString().slice(0,10);
     const antes=t.correcao_head||"";
@@ -6751,6 +6751,8 @@ function abrirCorrecao(){const t=E.atual;
   // destino AUTOMÁTICO (Bruna, 14/12/2026, sql/204): o assessor não escolhe —
   // impulso → quem delegou; gestora direta (Raquel → Madu); quem já corrigiu
   // esta tarefa; senão, menor fila entre Malu/Madu/Ygor. Heads só se puxarem.
+  // ÚNICA exceção (Bruna, 16/12/2026, sql/208): CORRETOR enviando tarefa
+  // PRÓPRIA pode escolher uma head — o automático nunca cairia nele mesmo.
   modal2("&#9999; Enviar para correção",esc(t.cliente)+" — a tarefa continua sua; vai para revisão",`
     <div class="bloco-t">Vai para</div>
     <div id="cr-dest" style="font-size:12.5px;background:#F3EEFB;border:1px solid #D8C9F0;border-radius:8px;padding:7px 10px;color:var(--gray)">consultando…</div>
@@ -6762,7 +6764,16 @@ function abrirCorrecao(){const t=E.atual;
     <button class="btn btp btw" style="margin-top:10px" id="cr-btn" onclick="enviarCorrecao()">&#9999; Enviar para correção</button>`);
   (async()=>{const box=ge("cr-dest");if(!box)return;
     try{const d=await DB.correcaoDestino(t.id_tarefa);
-      if(d&&d.corretor){box.innerHTML=`<b style="color:#6B4FBF">&#9999;&#65039; ${esc(d.corretor)}</b> <span style="font-size:11px">— ${esc(d.motivo||"")}. O sistema escolhe sozinho: não vai para as heads (elas puxam se quiserem).</span>`;}
+      if(d&&d.corretor){
+        const meu=E.perfil.nome_sistema,
+              souCorretor=!E.perfil.head_sim&&CORR_HEADS.includes(meu);
+        if(souCorretor&&t.assessor===meu){
+          const heads=(E.equipe||[]).filter(m=>/^head/i.test(m.cargo||"")&&String(m.status||"").toUpperCase()==="ATIVO").map(m=>m.nome_sistema).sort();
+          box.innerHTML=`<select class="fi" id="cr-head" style="margin:0">
+              <option value="">Automático: ${esc(d.corretor)} — ${esc(d.motivo||"")}</option>
+              ${heads.map(h=>`<option value="${esc(h)}">Head: ${esc(h)}</option>`).join("")}</select>
+            <div style="font-size:11px;color:var(--gray);margin-top:3px">Tarefa sua: se preferir, escolha uma head para corrigir — ou deixe no automático.</div>`;}
+        else{box.innerHTML=`<b style="color:#6B4FBF">&#9999;&#65039; ${esc(d.corretor)}</b> <span style="font-size:11px">— ${esc(d.motivo||"")}. O sistema escolhe sozinho: não vai para as heads (elas puxam se quiserem).</span>`;}}
       else{box.innerHTML=`<b style="color:var(--red)">Nenhum corretor disponível hoje</b> <span style="font-size:11px">— avise a head.</span>`;const b=ge("cr-btn");if(b)b.disabled=true;}}
     catch(e){box.innerHTML=`<span style="color:var(--red)">Não consegui consultar o destino: ${esc(e.message)}</span>`;}})();}
 function somaDiasUteis(base,n){const d=new Date(base);let add=0;
@@ -6779,7 +6790,8 @@ async function enviarCorrecao(){
     try{await levDocSnapshot();}catch(e){}
     // 📎 Word completo + PDF comercial anexados para a head (Bruna, 03/12/2026)
     try{await levEmitirDocs(t,"enviar para correção");}catch(e){toast("Documentos não gerados: "+e.message,"erro");}}
-  let r;try{r=await DB.correcaoEnviar(t,{link,justificativa:"",retorno:ret});}
+  const headEsc=((ge("cr-head")||{}).value||"").trim();
+  let r;try{r=await DB.correcaoEnviar(t,{link,justificativa:"",retorno:ret,head:headEsc});}
   catch(e){toast("Erro: "+e.message,"erro");return;}
   // link de pasta válido alimenta a ficha do cliente (se ainda vazia) —
   // assim o card SEMPRE mostra "📁 Pasta do cliente" dali em diante
