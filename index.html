@@ -1020,6 +1020,11 @@ const S = {
   async franqDevolver(id,tipo,txt){return okS(await supa.rpc("franq_solic_devolver",{p_id:id,p_tipo:tipo,p_texto:txt||""}));},
   // 💬 complemento DEPOIS da entrega (texto e/ou arquivo) — sql/203
   async franqComplementar(id,txt,cam,nome){return okS(await supa.rpc("franq_complementar",{p_id:id,p_texto:txt||"",p_anexo_caminho:cam||null,p_anexo_nome:nome||null}));},
+  // 🌴 passagem de férias (sql/205)
+  async feriasPassagens(){return okS(await supa.rpc("ferias_passagens"));},
+  async feriasDecidir(id,dec,para){return okS(await supa.rpc("ferias_decidir",{p_id:id,p_decisao:dec,p_para:para||null}));},
+  async feriasDecidirTodas(a){return okS(await supa.rpc("ferias_decidir_todas",{p_assessor:a}));},
+  async feriasMeuRetorno(){return okS(await supa.rpc("ferias_meu_retorno"))||[];},
   async franqInfoResponder(id,txt,cam,nome){return okS(await supa.rpc("franq_info_responder",{p_id:id,p_texto:txt||"",p_anexo_caminho:cam||null,p_anexo_nome:nome||null}));},
   async franqSolicPorTarefa(idTar){return okS(await supa.rpc("franq_solic_por_tarefa",{p_tarefa_id:idTar}))||[];},
   async franqSetVerParecer(id,ver){okS(await supa.rpc("franq_set_ver_parecer",{p_id:id,p_ver:!!ver}));return{ok:true};},
@@ -3102,6 +3107,8 @@ async function telaMinhas(){
   const pct=Math.min(100,Math.round((planejado+reservaPros+reservaFu)/Math.max(1,capDisp)*100));
   E._plano=plano;E._minhasTodas=minhas;
   // 🥁 TAX que EU solicitei e preciso cobrar hoje (a cada 3 dias úteis) — cartão no topo
+  // 🌴 voltou de férias? resumo do que aconteceu (some em 7 dias) — sql/205
+  E._feriasRetorno=[];try{E._feriasRetorno=(await DB.feriasMeuRetorno())||[];}catch(e){}
   E._taxCobrar=[];
   try{const _cls=await DB.clientes(""),_hj=hojeISO();
     E._taxCobrar=(_cls||[]).filter(c=>String(c.tax_status||"").toUpperCase()==="SOLICITADO"
@@ -3263,6 +3270,16 @@ async function telaMinhas(){
 }
 // cartão de cobrança da TAX (no topo do Minhas, junto do Follow-up) — o assessor
 // que solicitou cobra o contador; some quando o cálculo voltar. (Bruna, 29/09)
+// 🌴 cartão "enquanto você esteve fora" (sql/205) — some 7 dias depois da volta
+function feriasRetornoCardHtml(){
+  const l=E._feriasRetorno||[];if(!l.length)return "";
+  const d=l.filter(x=>x.decisao==="DELEGAR"),e=l.filter(x=>x.decisao==="ESPERAR"),s=l.filter(x=>!x.decisao);
+  const li=x=>`<div class="linha-item" style="align-items:flex-start"><span style="font-size:12px"><b style="cursor:pointer;text-decoration:underline" onclick="abrirTarefa('${esc(x.id_tarefa)}')">${esc(x.cliente||"")}</b> · ${esc(x.operacao||"")}${x.para?` <span class="tag" style="background:#1F4E79;color:white">com ${esc(x.para)}</span>`:""}<br><span style="font-size:11px;color:var(--gray);white-space:pre-wrap">${esc(x.resumo||"")}</span></span></div>`;
+  return `<div class="painel" style="background:#F3F8F4;border-color:#BFDCC6;border-left:4px solid #1E8449"><div class="bloco-t" style="color:#1E8449">&#127796; Enquanto você esteve fora (${brData(l[0].ausente_de)} a ${brData(l[0].ausente_ate)})</div>
+    <div style="font-size:11.5px;color:var(--gray);margin-bottom:6px">${d.length} tarefa(s) ficaram com colegas · ${e.length} esperaram você${s.length?` · ${s.length} sem decisão da head`:""}. Os detalhes também estão no histórico de cada tarefa. Este cartão some em 7 dias.</div>
+    ${d.length?`<details open><summary style="cursor:pointer;font-size:12px;font-weight:700">&#129309; O que os colegas fizeram (${d.length})</summary>${d.map(li).join("")}</details>`:""}
+    ${e.length?`<details><summary style="cursor:pointer;font-size:12px;font-weight:700">&#128564; Esperaram a sua volta (${e.length})</summary>${e.map(li).join("")}</details>`:""}
+    ${s.length?`<details><summary style="cursor:pointer;font-size:12px;font-weight:700">Sem decisão (${s.length})</summary>${s.map(li).join("")}</details>`:""}</div>`;}
 function taxCobrarCardHtml(){
   const lst=E._taxCobrar||[];if(!lst.length)return "";
   const linhas=lst.map(c=>{
@@ -3293,6 +3310,7 @@ function desenhaMinhas(){
   // inclusive dos prazos fatais (decisão da Bruna, 19/09/2026)
   if(E._fuCard&&(!u||u==="1")){h+=fuCardHtml();algum=true;}
   if(!u){const _tx=taxCobrarCardHtml();if(_tx){h+=_tx;algum=true;}}
+  if(!u){const _fr=feriasRetornoCardHtml();if(_fr){h+=_fr;algum=true;}}
   [0,0.25,0.5,1,2,3,4].forEach(k=>{
     if(!g[k].length)return;algum=true;
     h+=`<div class="grupo-t"${k===0.25?' style="color:#6B4FBF"':""}><span>${rot[k]}${k===0.25?' <span style="font-weight:400;font-size:10.5px;color:var(--gray)">— pareceres de colegas que estão na sua mesa para corrigir; não são tarefas suas</span>':""}</span><span class="qt">${nProcSum(g[k])}${nProcSum(g[k])!==g[k].length?` (${g[k].length} cards)`:""} · ~${g[k].reduce((s,t)=>s+t._tempo,0)}min</span></div>`
@@ -7608,6 +7626,36 @@ async function telaDiario(dia){
           <span><button class="btn btg btsm" onclick="decidirDobro(${d.id},true)">&#10003; validar (2 fichas)</button>
           <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirDobro(${d.id},false)">negar</button></span></div>`).join("")+
         `<div style="font-size:10px;color:var(--gray);margin-top:4px">Validada, a ficha extra entra sozinha no Placar do ciclo. Contador novo aprovado fica registrado na ficha do cliente ("contador parceiro").</div></div>`;}
+    // 🌴 passagem de férias (Bruna, 21/12/2026, sql/205): tarefas de quem está
+    // saindo/está de férias; cada head decide as da SUA carteira (+ sem advogada)
+    let fer=null;try{fer=await DB.feriasPassagens();}catch(e){}
+    if(fer&&(fer.pendentes||[]).length){
+      const euN=E.perfil.nome_sistema;
+      const minhasF=fer.pendentes.filter(p=>!String(p.head||"").trim()||p.head===euN);
+      const porAssF={};fer.pendentes.forEach(p=>{(porAssF[p.assessor]=porAssF[p.assessor]||[]).push(p);});
+      E._ferCands=fer.candidatos||{};
+      h+=`<div class="painel" style="background:#F3F8F4;border-color:#BFDCC6;border-left:4px solid #1E8449">
+        <div class="bloco-t" style="color:#1E8449">&#127796; Passagem de férias — ${minhasF.length} tarefa(s) da sua carteira para decidir</div>`;
+      Object.keys(porAssF).forEach(a=>{
+        const todasA=porAssF[a],minhasA=todasA.filter(p=>!String(p.head||"").trim()||p.head===euN);
+        const res=(fer.resumo||[]).find(x=>x.assessor===a)||{};
+        const per=brData(todasA[0].ausente_de)+" a "+brData(todasA[0].ausente_ate);
+        const cands=(E._ferCands[a]||[]);
+        const nSug=minhasA.filter(p=>p.sugerido&&p.tipo!=="EM_CORRECAO").length;
+        h+=`<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+          <span><b>${esc(a)}</b> <span style="font-size:11px;color:var(--gray)">ausente ${per} · ${todasA.length} pendente(s) no total${res.delegadas?` · ${res.delegadas} já delegada(s)`:""}${res.esperando?` · ${res.esperando} esperando a volta`:""}<br>carga de quem pode assumir: ${cands.map(c=>esc(c.nome)+" "+c.score).join(" · ")||"—"}</span></span>
+          ${nSug?`<button class="btn btg btsm" onclick="feriasTodas('${esc(a)}')">&#10003; aprovar as ${nSug} sugestões da minha carteira</button>`:""}</div>`;
+        if(!minhasA.length){h+=`<div class="vazio">Nada da sua carteira — as outras heads decidem as delas.</div></div>`;return;}
+        h+=minhasA.map(p=>{
+          const sel=`<select class="fsel" id="fer-sel-${p.id}" style="font-size:11px">${cands.filter(c=>c.nome!==a).map(c=>`<option value="${esc(c.nome)}" ${c.nome===p.sugerido?"selected":""}>${esc(c.nome)} (${c.score})${c.nome===p.sugerido?" ✓ sugerido":""}</option>`).join("")}</select>`;
+          return `<div class="linha-item" style="align-items:flex-start;flex-wrap:wrap">
+            <span style="font-size:12.5px;flex:1;min-width:220px"><b style="cursor:pointer;text-decoration:underline" onclick="abrirTarefa('${esc(p.id_tarefa)}')">${esc(p.cliente||"")}</b> · ${esc(p.operacao||"")}
+              ${p.tipo==="IMPULSO_RECEBIDO"?'<span class="tag" style="background:#1F4E79;color:white">&#129309; impulso recebido</span>':p.tipo==="EM_CORRECAO"?'<span class="tag" style="background:#EDE7F6;color:#6B4FBF">&#9999; em correção</span>':""}
+              <br><span style="font-size:11px;color:${/⚠|vencid/.test(p.motivo||"")?"var(--red)":"var(--gray)"}">${esc(p.motivo||"")}</span></span>
+            <span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+              ${p.tipo!=="EM_CORRECAO"&&cands.length?`${sel}<button class="btn btg btsm" onclick="feriasDecidir(${p.id},'DELEGAR')" title="impulso de férias para a pessoa escolhida — a tarefa continua de ${esc(a)} e volta sozinha no fim das férias">&#129309; delegar</button>`:""}
+              <button class="btn bts btsm" onclick="feriasDecidir(${p.id},'ESPERAR')" title="dorme até o 1º dia útil depois da volta, sem contar atraso">&#128564; pode esperar</button></span></div>`;}).join("")+`</div>`;});
+      h+=`<div style="font-size:10.5px;color:var(--gray);margin-top:4px">Delegar = impulso de férias com a frequência original (prazo fatal pode, só aqui). Esperar = a tarefa dorme até a volta e não conta atraso. Na volta, os impulsos se encerram sozinhos, o que o colega anotou vai para o histórico e o assessor recebe o resumo no Minhas Tarefas.</div></div>`;}
     // 📨 solicitações de franqueados aguardando resposta (Portal do Franqueado)
     let solF=[];try{solF=(await DB.franqSolicListar()).filter(s=>["NOVA","EM_ANALISE","CONCLUIDA"].includes(s.status));}catch(e){}
     // interruptor "minha carteira" (Bruna, 10/12/2026): vale também nos pedidos
@@ -8147,6 +8195,20 @@ async function telaCentral(){
     try{const ops2=await DB.tarefas();desenhaCorrCentral((ops2||[]).map(classificar));}catch(_e){}
   },60000);
 }
+// 🌴 decisões da passagem de férias (Central) — sql/205
+async function feriasDecidir(id,dec){
+  const sel=ge("fer-sel-"+id);const para=(dec==="DELEGAR"&&sel)?sel.value:null;
+  if(dec==="DELEGAR"&&!para){toast("Escolha para quem delegar.","erro");return;}
+  let r;try{r=await DB.feriasDecidir(id,dec,para);}catch(e){toast("Erro: "+e.message,"erro");return;}
+  if(r&&r.aviso)toast(r.aviso,"ok");
+  else toast(dec==="DELEGAR"?"Impulso de férias criado para "+((r&&r.para)||para)+".":"Vai esperar a volta — revisão "+brData((r&&r.revisao)||"")+".","ok");
+  telaCentral();}
+async function feriasTodas(a){
+  if(!confirm("Aprovar todas as sugestões da SUA carteira para "+a+"?\n\nCada tarefa vira um impulso de férias para a pessoa sugerida (frequência original). Dá para desfazer finalizando o impulso."))return;
+  let r;try{r=await DB.feriasDecidirTodas(a);}catch(e){toast("Erro: "+e.message,"erro");return;}
+  const er=(r&&r.erros)||[];
+  toast(((r&&r.delegadas)||0)+" delegada(s)"+(er.length?" · "+er.length+" com erro: "+er.join(" | "):""),er.length?"erro":"ok");
+  telaCentral();}
 // ✏️ Correções na mesa da head, em tempo real (Bruna, 21/09/2026):
 // mostra o que chegou no dia; passou do prazo de retorno, SAI da Central.
 // Desde 24/11/2026 TODAS as heads seguem o mesmo fluxo (acabou a exceção
