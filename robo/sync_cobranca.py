@@ -686,6 +686,21 @@ def escalar_correcoes_vencidas():
             print(f"correções vencidas redirecionadas para corretores: {movidas}")
 
 
+def ferias_rotina():
+    """Passagem de férias (sql/205, Bruna 21/12/2026): aplica a VOLTA de quem já
+    retornou (encerra impulsos de férias, consolida o que o substituto anotou,
+    acorda a mãe) e monta o quadro de quem sai em até 3 dias úteis. A Central
+    das heads faz o mesmo ao abrir — aqui é a garantia fora do horário."""
+    with psycopg.connect() as conn, conn.cursor() as cur:
+        cur.execute("select juridico.ferias_retorno()")
+        v = cur.fetchone()[0]
+        cur.execute("select juridico.ferias_montar_todas()")
+        m = cur.fetchone()[0]
+        conn.commit()
+        if v or m:
+            print(f"férias: retornos aplicados {v} · linhas novas na passagem {m}")
+
+
 def analisar_feedbacks_precificacao():
     """Fim do dia (a partir das 18h de Brasília): pega os feedbacks/ajustes de
     precificação da Malu e da Madu ainda não analisados, pede à IA um resumo
@@ -892,6 +907,11 @@ def main():
         escalar_correcoes_vencidas()
     except Exception as e:
         print(f"escalar correções: falhou sem afetar o resto — {e}")
+    # 🌴 passagem de férias: volta de quem retornou + quadro de quem vai sair
+    try:
+        ferias_rotina()
+    except Exception as e:
+        print(f"férias: falhou sem afetar o resto — {e}")
     # fim do dia: resumo dos feedbacks de precificação (Malu/Madu) p/ a Bruna
     try:
         analisar_feedbacks_precificacao()
