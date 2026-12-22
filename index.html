@@ -1080,6 +1080,8 @@ const S = {
   async abVisto(id){return okS(await supa.rpc("abordagem_visto",{p_id:id}));},
   async abAnotar(id,texto){return okS(await supa.rpc("abordagem_anotar",{p_id:id,p_texto:texto}));},
   async casos(){return paginadoS(()=>supa.from("casos_encerrados").select("*").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
+  // 📦 arquivadas SEM cliente (internas/fixas) — aba "Sem cliente" da Gestão (22/12/2026)
+  async casosSemCliente(){return paginadoS(()=>supa.from("casos_encerrados").select("*").or("id_cliente.is.null,id_cliente.eq.").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
   async propostas(){return memoD("propostas",async()=>okS(await supa.from("propostas_visiveis").select("*").order("linha",{ascending:false}))||[]);},
   async docsProposta(idProp){return okS(await supa.from("documentos").select("*").eq("id_tarefa",idProp).order("linha",{ascending:false}))||[];},
   async tarefasFixas(){return okS(await supa.from("tarefas_fixas").select("*").order("id_fixa"))||[];},
@@ -9704,7 +9706,14 @@ function filtraCasos(){
   if(o==="da")f=f.slice().reverse();
   if(o==="na")f=f.slice().sort((a,b)=>String(a.cliente||"").localeCompare(String(b.cliente||"")));
   ge("cs-lista").innerHTML=(f.length?`<p style="font-size:12px;color:var(--gray);margin-bottom:8px">${f.length} caso(s)</p>`:"")+
-    (f.length?f.slice(0,500).map(c=>`<div class="painel" style="padding:12px 14px">
+    (f.length?f.slice(0,500).map(cardCasoEncHTML).join("")
+    :`<div class="vazio">Nenhum caso.</div>`);
+}
+// card de caso arquivado (lista de Casos Encerrados e aba "Sem cliente");
+// verCaso/abrirReabrir procuram o caso em E._casos — quem usar fora da tela
+// Casos precisa garantir que ele esteja lá
+function cardCasoEncHTML(c){
+  return `<div class="painel" style="padding:12px 14px">
     <div style="display:flex;justify-content:space-between;gap:8px">
       <div style="flex:1;min-width:0"><div style="font-weight:700;color:var(--navy)">${esc(c.cliente)}</div>
         <div style="font-size:11px;color:var(--gray)">${esc(c.operacao||"")} · &#128100; ${esc(c.assessor||"—")} · ${esc(c.head||"")}${c.id_tarefa_origem?" · origem "+esc(c.id_tarefa_origem):""}</div></div>
@@ -9713,8 +9722,7 @@ function filtraCasos(){
     ${c.resultado_judicial?`<div style="font-size:11px;font-weight:600;color:var(--navy);margin-top:5px">&#128737; ${esc(c.resultado_judicial)}</div>`:""}
     ${c.nota_final?`<div style="font-size:12px;color:var(--gray);margin-top:5px;font-style:italic">"${esc(c.nota_final)}"</div>`:""}
     <div class="linha-acao"><button class="btn bts btsm" onclick='verCaso(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128203; Ver card</button>
-      ${E.perfil.head_sim?`<button class="btn bts btsm" onclick='abrirReabrir(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128260; Reabrir</button>`:""}</div></div>`).join("")
-    :`<div class="vazio">Nenhum caso.</div>`);
+      ${E.perfil.head_sim?`<button class="btn bts btsm" onclick='abrirReabrir(${JSON.stringify(c.id_encerrado)},${c.linha})'>&#128260; Reabrir</button>`:""}</div></div>`;
 }
 // Card completo do caso arquivado (somente leitura): dados + andamentos
 // reais da tarefa de origem — sem precisar reabrir. Casos da era da
@@ -10078,7 +10086,42 @@ function buscaSemCliente(){
     .sort((x,y)=>(ehFixa(x)?1:0)-(ehFixa(y)?1:0)||(x._dias??9999)-(y._dias??9999));
   const nInt=f.filter(t=>!ehFixa(t)).length,nFix=f.length-nInt;
   ge("cl-lista").innerHTML=`<p style="font-size:12px;color:var(--gray);margin-bottom:8px"><b>${f.length}</b> tarefa(s) sem cliente vinculado${a?` com <b>${esc(a)}</b>`:""} — ${nInt} interna(s) &#128466;&#65039; · ${nFix} fixa(s) &#128204;. Os filtros de cima (situação, head, cidade…) são de cliente e não se aplicam aqui.</p>`
-    +(f.length?f.map(t=>cardTarefa(t,true)).join(""):`<div class="vazio">Nenhuma tarefa sem cliente${a?" com "+esc(a):""}.</div>`);
+    +(f.length?f.map(t=>cardTarefa(t,true)).join(""):`<div class="vazio">Nenhuma tarefa sem cliente${a?" com "+esc(a):""}.</div>`)
+    +`<div id="cl-semarq" style="margin-top:14px"></div>`;
+  semCliArquivadasDesenha();
+}
+// 📦 arquivadas sem cliente (Bruna, 22/12/2026: "permita que eu veja as
+// tarefas arquivadas também como um filtro de expandir") — caso OP-2905
+// "EMITIR DARFS" que a Raquel encerrou e a Bruna não achava. Recolhido por
+// padrão; ao expandir carrega os casos encerrados sem id_cliente uma vez e
+// obedece aos mesmos filtros (assessor / tipo / head). Reabrir/Ver card são
+// os botões de sempre de Casos Encerrados.
+async function semCliArquivadas(){
+  E._semArqAberto=!E._semArqAberto;
+  if(E._semArqAberto&&!E._casosSem){
+    const box=ge("cl-semarq");if(box)box.innerHTML=`<div class="carregando"><div class="spin"></div></div>`;
+    try{E._casosSem=await DB.casosSemCliente();}catch(e){E._casosSem=[];toast("Erro ao carregar arquivadas: "+e.message,"erro");}
+    // verCaso/abrirReabrir procuram em E._casos
+    E._casos=E._casos||[];const ja=new Set(E._casos.map(c=>c.id_encerrado+"|"+c.linha));
+    E._casosSem.forEach(c=>{if(!ja.has(c.id_encerrado+"|"+c.linha))E._casos.push(c);});}
+  semCliArquivadasDesenha();
+}
+function semCliArquivadasDesenha(){
+  const box=ge("cl-semarq");if(!box)return;
+  if(!E._semArqAberto){box.innerHTML=`<button class="btn bts btsm" onclick="semCliArquivadas()" title="Tarefas internas e fixas já encerradas (arquivadas em Casos Encerrados) — para achar o que foi concluído ou encerrado">&#128230; Ver também as arquivadas (encerradas) sem cliente ▸</button>`;return;}
+  const a=(ge("cl-semass")?.value||"").trim(),tp=(ge("cl-semtipo")?.value||"").trim(),hd=(ge("cl-semhead")?.value||"").trim();
+  const ehFixa=c=>String(c.cliente||"").startsWith("📌")||/^(Janela Fim de Mês|Tarefa Semanal|Cobrança Diária|Tarefa Fixa)/i.test(String(c.operacao||""));
+  const f=(E._casosSem||[]).filter(c=>(!a||loginDe(c.assessor||"")===loginDe(a))
+      &&(!tp||(tp==="FIX"?ehFixa(c):!ehFixa(c)))
+      &&(!hd||(hd==="__SEM__"?!String(c.head||"").trim():String(c.head||"").trim()===hd)));
+  const lim=E._semArqLim||60;
+  box.innerHTML=`<div class="painel" style="background:var(--gray-lt)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div style="font-weight:700;color:var(--navy);font-size:13px">&#128230; Arquivadas (encerradas) sem cliente — ${f.length}${a?" com "+esc(a):""}</div>
+      <button class="btn bts btsm" onclick="semCliArquivadas()">recolher ▴</button></div>
+    <div style="font-size:11px;color:var(--gray);margin:4px 0 8px">Mais recentes primeiro · obedecem aos filtros de assessor, tipo e head acima · "Reabrir" devolve a tarefa para quem estava com ela.</div>
+    ${f.length?f.slice(0,lim).map(cardCasoEncHTML).join(""):`<div class="vazio">Nenhuma arquivada sem cliente${a?" com "+esc(a):""}.</div>`}
+    ${f.length>lim?`<div style="text-align:center;margin-top:6px"><button class="btn bts btsm" onclick="E._semArqLim=(E._semArqLim||60)+100;semCliArquivadasDesenha()">mostrar mais (${f.length-lim} restantes)</button></div>`:""}</div>`;
 }
 // 🔗 soma de filtros (Bruna, 11/11/2026): nos modos "Por Tipo de Operação" e
 // "Por Assessor", os filtros de cima (situação, regime, head, Prazo Simples,
