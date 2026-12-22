@@ -9959,6 +9959,7 @@ async function telaClientes(){
       <button class="btn btp btsm" id="tabcli" onclick="modoClientes('cli')">&#128101; Por Cliente</button>
       <button class="btn bts btsm" id="tabop" onclick="modoClientes('op')">&#128203; Por Tipo de Operação</button>
       <button class="btn bts btsm" id="tabass" onclick="modoClientes('ass')">&#128100; Por Assessor</button>
+      <button class="btn bts btsm" id="tabsem" onclick="modoClientes('sem')" title="Tarefas internas (🗒️) e fixas (📌) — as que não têm cliente vinculado">&#128466;&#65039; Sem cliente</button>
       ${E.perfil.head_sim?`<button class="btn bts btsm" onclick="exportarClientesPlanilha()" title="Baixa a planilha de todos os clientes com situação, head, franqueado e nº de tarefas ativas — abre no Excel">&#11015;&#65039; Exportar planilha</button>`:""}</div>
     <div id="cl-oparea" style="display:none" class="painel">
       <div style="font-size:12px;color:var(--gray);margin-bottom:6px">Todas as tarefas <b>em andamento</b> de um tipo:</div>
@@ -9982,6 +9983,14 @@ async function telaClientes(){
         <option value="">&#127963; Qualquer vara</option>${(E._varasTodas||[]).map(v=>`<option>${esc(v)}</option>`).join("")}</select>
       <select class="fsel" id="cl-assetapa" onchange="buscaPorAssessor()" title="etapa da operação (a etiqueta 📍 dos cards)">
         <option value="">&#128205; Qualquer etapa</option><option value="__SEM__">— sem etapa definida —</option>${[...new Set(Object.values(ETAPAS_CFG).flat().map(r=>r.etapa))].sort((a,b)=>a.localeCompare(b,"pt-BR")).map(e2=>`<option>${esc(e2)}</option>`).join("")}</select></div></div>
+    <div id="cl-semarea" style="display:none" class="painel">
+      <div style="font-size:12px;color:var(--gray);margin-bottom:6px">Tarefas <b>em andamento</b> que não estão vinculadas a nenhum cliente — internas (&#128466;&#65039;) e fixas (&#128204;):</div>
+      <div class="linha-acao"><select class="fsel" id="cl-semass" style="flex:1" onchange="buscaSemCliente()">
+        <option value="">&#128100; Todos os assessores</option>${[...new Set((E.tarefas||[]).filter(t=>t.id_tarefa&&!t.id_cliente).map(t=>String(t.assessor||"").trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y)).map(n=>`<option>${esc(n)}</option>`).join("")}</select>
+      <select class="fsel" id="cl-semtipo" onchange="buscaSemCliente()">
+        <option value="">Internas + fixas</option><option value="INT">&#128466;&#65039; Só internas</option><option value="FIX">&#128204; Só fixas</option></select>
+      <select class="fsel" id="cl-semhead" onchange="buscaSemCliente()">
+        <option value="">&#9878; Todas as heads</option>${[...new Set((E.tarefas||[]).filter(t=>t.id_tarefa&&!t.id_cliente).map(t=>String(t.advogada||"").trim()).filter(Boolean))].sort((x,y)=>x.localeCompare(y)).map(n=>`<option>${esc(n)}</option>`).join("")}<option value="__SEM__">&#9888; Sem head</option></select></div></div>
     <div id="cl-lista"></div>`;
   desenhaPills();desenhaClientes();
 }
@@ -10045,12 +10054,31 @@ function modoClientes(m){
   ge("tabcli").className="btn "+(m==="cli"?"btp":"bts")+" btsm";
   ge("tabop").className="btn "+(m==="op"?"btp":"bts")+" btsm";
   const ta=ge("tabass");if(ta)ta.className="btn "+(m==="ass"?"btp":"bts")+" btsm";
+  const ts=ge("tabsem");if(ts)ts.className="btn "+(m==="sem"?"btp":"bts")+" btsm";
   ge("cl-oparea").style.display=m==="op"?"block":"none";
   const aa=ge("cl-assarea");if(aa)aa.style.display=m==="ass"?"block":"none";
+  const sa=ge("cl-semarea");if(sa)sa.style.display=m==="sem"?"block":"none";
   if(m==="cli")desenhaClientes();
   else if(m==="op"&&ge("cl-opsel")?.value)buscaPorOperacao();
   else if(m==="ass"&&ge("cl-asssel")?.value)buscaPorAssessor();
+  else if(m==="sem")buscaSemCliente();
   else ge("cl-lista").innerHTML=`<div class="vazio">${m==="op"?"Escolha um tipo de operação acima.":"Escolha um assessor acima."}</div>`;
+}
+// 🗒️ tarefas SEM cliente vinculado (Bruna, 22/12/2026: "quero adicionar na
+// gestão de clientes um filtro de tarefas sem cliente"): internas (🗒️, criadas
+// como "Tarefa interna") e fixas (📌). Não entram na busca por cliente nem no
+// 🔍 rápido — aqui é o único lugar que as reúne. Só em andamento (E.tarefas).
+function buscaSemCliente(){
+  const a=(ge("cl-semass")?.value||"").trim(),tp=(ge("cl-semtipo")?.value||"").trim(),hd=(ge("cl-semhead")?.value||"").trim();
+  const ehFixa=t=>String(t.check_||"").toUpperCase()==="TAREFA FIXA"||String(t.cliente||"").startsWith("📌");
+  const f=semDuplicataImpulso((E.tarefas||[]).filter(t=>t.id_tarefa&&!t.id_cliente
+      &&(!a||loginDe(t.assessor||"")===loginDe(a))
+      &&(!tp||(tp==="FIX"?ehFixa(t):!ehFixa(t)))
+      &&(!hd||(hd==="__SEM__"?!String(t.advogada||"").trim():String(t.advogada||"").trim()===hd))))
+    .sort((x,y)=>(ehFixa(x)?1:0)-(ehFixa(y)?1:0)||(x._dias??9999)-(y._dias??9999));
+  const nInt=f.filter(t=>!ehFixa(t)).length,nFix=f.length-nInt;
+  ge("cl-lista").innerHTML=`<p style="font-size:12px;color:var(--gray);margin-bottom:8px"><b>${f.length}</b> tarefa(s) sem cliente vinculado${a?` com <b>${esc(a)}</b>`:""} — ${nInt} interna(s) &#128466;&#65039; · ${nFix} fixa(s) &#128204;. Os filtros de cima (situação, head, cidade…) são de cliente e não se aplicam aqui.</p>`
+    +(f.length?f.map(t=>cardTarefa(t,true)).join(""):`<div class="vazio">Nenhuma tarefa sem cliente${a?" com "+esc(a):""}.</div>`);
 }
 // 🔗 soma de filtros (Bruna, 11/11/2026): nos modos "Por Tipo de Operação" e
 // "Por Assessor", os filtros de cima (situação, regime, head, Prazo Simples,
