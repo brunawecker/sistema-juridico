@@ -1081,6 +1081,8 @@ const S = {
   async abAnotar(id,texto){return okS(await supa.rpc("abordagem_anotar",{p_id:id,p_texto:texto}));},
   async casos(){return paginadoS(()=>supa.from("casos_encerrados").select("*").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
   // 📦 arquivadas SEM cliente (internas/fixas) — aba "Sem cliente" da Gestão (22/12/2026)
+  async tarefaPorId(id){return okS(await supa.from("operacional").select("*").eq("id_tarefa",id).limit(1))||[];},
+  async casoPorTarefa(id){return okS(await supa.from("casos_encerrados").select("*").eq("id_tarefa_origem",id).order("linha",{ascending:false}).limit(1))||[];},
   async casosSemCliente(){return paginadoS(()=>supa.from("casos_encerrados").select("*").or("id_cliente.is.null,id_cliente.eq.").order("data_encerramento_dt",{ascending:false,nullsFirst:false}).order("linha"));},
   async propostas(){return memoD("propostas",async()=>okS(await supa.from("propostas_visiveis").select("*").order("linha",{ascending:false}))||[]);},
   async docsProposta(idProp){return okS(await supa.from("documentos").select("*").eq("id_tarefa",idProp).order("linha",{ascending:false}))||[];},
@@ -3532,7 +3534,23 @@ function podeAgirNa(t){return E.perfil.head_sim||ehMeuNome(t.assessor)
 async function abrirTarefa(id){
   esconderDock();
   if(typeof marcarAtividade==="function")marcarAtividade();
-  const t=E.tarefas.find(x=>x.id_tarefa===id);if(!t)return;
+  let t=(E.tarefas||[]).find(x=>x.id_tarefa===id);
+  // 🔗 OP-xxx clicado numa tela que não carrega o portfólio (ex.: Franqueados)
+  // ou tarefa já ARQUIVADA (Bruna, 22/12/2026: "quando clico no OP-xxx queria
+  // que abrisse esse card, mesmo que ele tenha sido arquivado"): busca a
+  // tarefa no banco; se não existe mais, abre o card do caso encerrado
+  if(!t&&id){
+    try{const r=await DB.tarefaPorId(id);
+      if(r&&r.length){t=classificar(r[0]);E.tarefas=E.tarefas||[];E.tarefas.push(t);}
+    }catch(e){}
+    if(!t){
+      let cs=[];try{cs=await DB.casoPorTarefa(id);}catch(e){}
+      if(cs&&cs.length){const c=cs[0];E._casos=E._casos||[];
+        if(!E._casos.some(x=>x.id_encerrado===c.id_encerrado&&x.linha===c.linha))E._casos.push(c);
+        toast("Esta tarefa foi arquivada — abrindo o caso encerrado.","ok");
+        return verCaso(c.id_encerrado,c.linha);}
+      toast("Tarefa "+id+" não encontrada.","erro");return;}}
+  if(!t)return;
   // reabertura do MESMO cartão (ex.: depois de registrar andamento): o
   // cronômetro NÃO zera — continua contando do início da sessão
   const mesma=!!(E.atual&&E.atual.id_tarefa===id&&E.timerIni&&!E.atual._consulta);
