@@ -7646,36 +7646,6 @@ async function telaDiario(dia){
           <span><button class="btn btg btsm" onclick="decidirDobro(${d.id},true)">&#10003; validar (2 fichas)</button>
           <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirDobro(${d.id},false)">negar</button></span></div>`).join("")+
         `<div style="font-size:10px;color:var(--gray);margin-top:4px">Validada, a ficha extra entra sozinha no Placar do ciclo. Contador novo aprovado fica registrado na ficha do cliente ("contador parceiro").</div></div>`;}
-    // 🌴 passagem de férias (Bruna, 21/12/2026, sql/205): tarefas de quem está
-    // saindo/está de férias; cada head decide as da SUA carteira (+ sem advogada)
-    let fer=null;try{fer=await DB.feriasPassagens();}catch(e){}
-    if(fer&&(fer.pendentes||[]).length){
-      const euN=E.perfil.nome_sistema;
-      const minhasF=fer.pendentes.filter(p=>!String(p.head||"").trim()||p.head===euN);
-      const porAssF={};fer.pendentes.forEach(p=>{(porAssF[p.assessor]=porAssF[p.assessor]||[]).push(p);});
-      E._ferCands=fer.candidatos||{};
-      h+=`<div class="painel" style="background:#F3F8F4;border-color:#BFDCC6;border-left:4px solid #1E8449">
-        <div class="bloco-t" style="color:#1E8449">&#127796; Passagem de férias — ${minhasF.length} tarefa(s) da sua carteira para decidir</div>`;
-      Object.keys(porAssF).forEach(a=>{
-        const todasA=porAssF[a],minhasA=todasA.filter(p=>!String(p.head||"").trim()||p.head===euN);
-        const res=(fer.resumo||[]).find(x=>x.assessor===a)||{};
-        const per=brData(todasA[0].ausente_de)+" a "+brData(todasA[0].ausente_ate);
-        const cands=(E._ferCands[a]||[]);
-        const nSug=minhasA.filter(p=>p.sugerido&&p.tipo!=="EM_CORRECAO").length;
-        h+=`<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-          <span><b>${esc(a)}</b> <span style="font-size:11px;color:var(--gray)">ausente ${per} · ${todasA.length} pendente(s) no total${res.delegadas?` · ${res.delegadas} já delegada(s)`:""}${res.esperando?` · ${res.esperando} esperando a volta`:""}<br>carga de quem pode assumir: ${cands.map(c=>esc(c.nome)+" "+c.score).join(" · ")||"—"}</span></span>
-          ${nSug?`<button class="btn btg btsm" onclick="feriasTodas('${esc(a)}')">&#10003; aprovar as ${nSug} sugestões da minha carteira</button>`:""}</div>`;
-        if(!minhasA.length){h+=`<div class="vazio">Nada da sua carteira — as outras heads decidem as delas.</div></div>`;return;}
-        h+=minhasA.map(p=>{
-          const sel=`<select class="fsel" id="fer-sel-${p.id}" style="font-size:11px">${cands.filter(c=>c.nome!==a).map(c=>`<option value="${esc(c.nome)}" ${c.nome===p.sugerido?"selected":""}>${esc(c.nome)} (${c.score})${c.nome===p.sugerido?" ✓ sugerido":""}</option>`).join("")}</select>`;
-          return `<div class="linha-item" style="align-items:flex-start;flex-wrap:wrap">
-            <span style="font-size:12.5px;flex:1;min-width:220px"><b style="cursor:pointer;text-decoration:underline" onclick="abrirTarefa('${esc(p.id_tarefa)}')">${esc(p.cliente||"")}</b> · ${esc(p.operacao||"")}
-              ${p.tipo==="IMPULSO_RECEBIDO"?'<span class="tag" style="background:#1F4E79;color:white">&#129309; impulso recebido</span>':p.tipo==="EM_CORRECAO"?'<span class="tag" style="background:#EDE7F6;color:#6B4FBF">&#9999; em correção</span>':""}
-              <br><span style="font-size:11px;color:${/⚠|vencid/.test(p.motivo||"")?"var(--red)":"var(--gray)"}">${esc(p.motivo||"")}</span></span>
-            <span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-              ${p.tipo!=="EM_CORRECAO"&&cands.length?`${sel}<button class="btn btg btsm" onclick="feriasDecidir(${p.id},'DELEGAR')" title="impulso de férias para a pessoa escolhida — a tarefa continua de ${esc(a)} e volta sozinha no fim das férias">&#129309; delegar</button>`:""}
-              <button class="btn bts btsm" onclick="feriasDecidir(${p.id},'ESPERAR')" title="dorme até o 1º dia útil depois da volta, sem contar atraso">&#128564; pode esperar</button></span></div>`;}).join("")+`</div>`;});
-      h+=`<div style="font-size:10.5px;color:var(--gray);margin-top:4px">Delegar = impulso de férias com a frequência original (prazo fatal pode, só aqui). Esperar = a tarefa dorme até a volta e não conta atraso. Na volta, os impulsos se encerram sozinhos, o que o colega anotou vai para o histórico e o assessor recebe o resumo no Minhas Tarefas.</div></div>`;}
     // 📨 solicitações de franqueados aguardando resposta (Portal do Franqueado)
     let solF=[];try{solF=(await DB.franqSolicListar()).filter(s=>["NOVA","EM_ANALISE","CONCLUIDA"].includes(s.status));}catch(e){}
     // interruptor "minha carteira" (Bruna, 10/12/2026): vale também nos pedidos
@@ -8045,8 +8015,10 @@ async function telaCentral(){
       pedsPrem.map(p=>`<div class="linha-item"><span style="font-size:12.5px"><b>${esc(p.pessoa)}</b> quer usar <b>${esc(p.premio)}</b> em <b>${brData(p.data_desejada)}</b>${p.obs?` · <span style="color:var(--gray)">${esc(p.obs)}</span>`:""}</span>
         <span><button class="btn btg btsm" onclick="decidirPedidoPremio(${p.id},true)">&#10003; aprovar</button>
         <button class="btn bts btsm" style="color:var(--red);border-color:var(--red)" onclick="decidirPedidoPremio(${p.id},false)">negar</button></span></div>`).join("")+`</div>`:"";
+  const ferHtml=await feriasPassagemHtml();   // 🌴 passagem de férias (sql/205)
   ge("conteudo").innerHTML=`
     ${pddBoxHtml(E._pddData)}
+    ${ferHtml}
     ${tarjaMeta("Meta da EQUIPE — "+(ehSupermes(mesISO)?SUPERMES.label:new Date().toLocaleDateString("pt-BR",{month:"long"}))+(mEquipe?" (conjunta, da planilha)":""),metaTot,pagoTot)}
     ${(()=>{const projT=(pags||[]).filter(x=>mesNaJanela(x.mes,mesISO)&&x.status&&x.status!=="PAGO"&&!x.fora_projecao&&String(x.status).indexOf("CANCEL")===-1).reduce((a2,x)=>a2+(+x.valor_bruto||0),0);
       const ruaP=(props||[]).filter(propNaRua),ruaV=ruaP.reduce((a2,x)=>a2+(+x.valor_num||0),0);
@@ -8215,6 +8187,42 @@ async function telaCentral(){
     try{const ops2=await DB.tarefas();desenhaCorrCentral((ops2||[]).map(classificar));}catch(_e){}
   },60000);
 }
+// 🌴 painel da passagem de férias — fica na CENTRAL DO DIA (Bruna, 23/12/2026:
+// 'onde está a parte na central do dia pra delegarmos as tarefas do João?';
+// tinha ficado só no Acompanhamento Diário). Devolve o HTML ou "".
+async function feriasPassagemHtml(){
+  // 🌴 passagem de férias (Bruna, 21/12/2026, sql/205): tarefas de quem está
+  // saindo/está de férias; cada head decide as da SUA carteira (+ sem advogada)
+  let fer=null;try{fer=await DB.feriasPassagens();}catch(e){}
+  let h="";
+  if(fer&&(fer.pendentes||[]).length){
+    const euN=E.perfil.nome_sistema;
+    const minhasF=fer.pendentes.filter(p=>!String(p.head||"").trim()||p.head===euN);
+    const porAssF={};fer.pendentes.forEach(p=>{(porAssF[p.assessor]=porAssF[p.assessor]||[]).push(p);});
+    E._ferCands=fer.candidatos||{};
+    h+=`<div class="painel" style="background:#F3F8F4;border-color:#BFDCC6;border-left:4px solid #1E8449">
+      <div class="bloco-t" style="color:#1E8449">&#127796; Passagem de férias — ${minhasF.length} tarefa(s) da sua carteira para decidir</div>`;
+    Object.keys(porAssF).forEach(a=>{
+      const todasA=porAssF[a],minhasA=todasA.filter(p=>!String(p.head||"").trim()||p.head===euN);
+      const res=(fer.resumo||[]).find(x=>x.assessor===a)||{};
+      const per=brData(todasA[0].ausente_de)+" a "+brData(todasA[0].ausente_ate);
+      const cands=(E._ferCands[a]||[]);
+      const nSug=minhasA.filter(p=>p.sugerido&&p.tipo!=="EM_CORRECAO").length;
+      h+=`<div style="margin-top:6px"><div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+        <span><b>${esc(a)}</b> <span style="font-size:11px;color:var(--gray)">ausente ${per} · ${todasA.length} pendente(s) no total${res.delegadas?` · ${res.delegadas} já delegada(s)`:""}${res.esperando?` · ${res.esperando} esperando a volta`:""}<br>carga de quem pode assumir: ${cands.map(c=>esc(c.nome)+" "+c.score).join(" · ")||"—"}</span></span>
+        ${nSug?`<button class="btn btg btsm" onclick="feriasTodas('${esc(a)}')">&#10003; aprovar as ${nSug} sugestões da minha carteira</button>`:""}</div>`;
+      if(!minhasA.length){h+=`<div class="vazio">Nada da sua carteira — as outras heads decidem as delas.</div></div>`;return;}
+      h+=minhasA.map(p=>{
+        const sel=`<select class="fsel" id="fer-sel-${p.id}" style="font-size:11px">${cands.filter(c=>c.nome!==a).map(c=>`<option value="${esc(c.nome)}" ${c.nome===p.sugerido?"selected":""}>${esc(c.nome)} (${c.score})${c.nome===p.sugerido?" ✓ sugerido":""}</option>`).join("")}</select>`;
+        return `<div class="linha-item" style="align-items:flex-start;flex-wrap:wrap">
+          <span style="font-size:12.5px;flex:1;min-width:220px"><b style="cursor:pointer;text-decoration:underline" onclick="abrirTarefa('${esc(p.id_tarefa)}')">${esc(p.cliente||"")}</b> · ${esc(p.operacao||"")}
+            ${p.tipo==="IMPULSO_RECEBIDO"?'<span class="tag" style="background:#1F4E79;color:white">&#129309; impulso recebido</span>':p.tipo==="EM_CORRECAO"?'<span class="tag" style="background:#EDE7F6;color:#6B4FBF">&#9999; em correção</span>':""}
+            <br><span style="font-size:11px;color:${/⚠|vencid/.test(p.motivo||"")?"var(--red)":"var(--gray)"}">${esc(p.motivo||"")}</span></span>
+          <span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+            ${p.tipo!=="EM_CORRECAO"&&cands.length?`${sel}<button class="btn btg btsm" onclick="feriasDecidir(${p.id},'DELEGAR')" title="impulso de férias para a pessoa escolhida — a tarefa continua de ${esc(a)} e volta sozinha no fim das férias">&#129309; delegar</button>`:""}
+            <button class="btn bts btsm" onclick="feriasDecidir(${p.id},'ESPERAR')" title="dorme até o 1º dia útil depois da volta, sem contar atraso">&#128564; pode esperar</button></span></div>`;}).join("")+`</div>`;});
+    h+=`<div style="font-size:10.5px;color:var(--gray);margin-top:4px">Delegar = impulso de férias com a frequência original (prazo fatal pode, só aqui). Esperar = a tarefa dorme até a volta e não conta atraso. Na volta, os impulsos se encerram sozinhos, o que o colega anotou vai para o histórico e o assessor recebe o resumo no Minhas Tarefas.</div></div>`;}
+  return h;}
 // 🌴 decisões da passagem de férias (Central) — sql/205
 async function feriasDecidir(id,dec){
   const sel=ge("fer-sel-"+id);const para=(dec==="DELEGAR"&&sel)?sel.value:null;
