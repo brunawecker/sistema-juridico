@@ -3693,7 +3693,8 @@ function desenharCard(t,hist){
     <div class="bloco" style="margin-top:10px"><div class="bloco-t">&#128206; Documentos</div>
       <div id="docs-box" style="font-size:12px;color:var(--gray)">carregando…</div>
       <div class="linha-acao" style="margin-top:6px"><input type="file" id="doc-file" class="fsel" style="max-width:260px">
-        <button class="btn bts btsm" onclick="enviarDoc()">&#8613; Anexar a esta tarefa</button></div></div>`;
+        <button class="btn bts btsm" onclick="enviarDoc()">&#8613; Anexar a esta tarefa</button></div>
+      <div style="font-size:10.5px;color:var(--gray);margin-top:4px">&#128161; Print na área de transferência? Com este cartão aberto, aperte <b>Ctrl+V</b> (Mac: Cmd+V) que ele entra como anexo na hora.</div></div>`;
   h+=`<div class="timerbox" style="margin-top:10px"><div><div style="font-size:10px;color:#166534;font-weight:600">&#9201; Tempo nesta sessão</div>
     <div class="timernum" id="timer-num">0:00</div></div><div style="text-align:right">
     <div style="font-size:11px;color:var(--gray)">${tot?"Total: "+fmtMin(tot):"Primeira sessão"}</div>
@@ -13919,7 +13920,32 @@ function colarDesenha(pref){const el=ge(pref+"-colados");if(!el)return;
 function colarTira(pref,i){((E._colados||{})[pref]||[]).splice(i,1);colarDesenha(pref);}
 document.addEventListener("paste",ev=>{
   const pref=ge("nc-doc")?"nc":(ge("nt-doc")?"nt":null);
-  if(pref)colarPaste(ev,pref);});
+  if(pref)return colarPaste(ev,pref);
+  colarNoCartao(ev);});
+// 🖼 COLAR print com o CARTÃO da tarefa aberto → anexa na hora (Bruna, 28/12/2026:
+// a Laura tentou anexar um print na Bioacesso e não conseguiu — o colar só
+// funcionava nos formulários de criação). Texto segue colando normal; só
+// imagem é capturada. Janelinha (modal2) aberta por cima → não interfere
+// (ex.: feedback tem o próprio colar).
+async function colarNoCartao(ev){
+  const t=E.atual,m=ge("modal"),m2=ge("modal2");
+  if(!t||!t.id_tarefa||!m||!m.classList||!m.classList.contains("aberto"))return;
+  if(m2&&m2.classList&&m2.classList.contains("aberto"))return;
+  const its=(ev.clipboardData||{}).items||[];const imgs=[];
+  for(const it of its){if(it.kind==="file"&&String(it.type).indexOf("image/")===0){const bl=it.getAsFile();if(bl)imgs.push({bl,type:it.type});}}
+  if(!imgs.length)return;
+  ev.preventDefault();
+  if(t._consulta){toast("Modo consulta: esta tarefa é de "+(t.assessor||"—")+" — só o dono, as heads e quem pode delegar anexam.","erro");return;}
+  if(!t.id_cliente){toast("Esta tarefa não tem cliente vinculado — não dá para anexar.","erro");return;}
+  let ok=0;
+  for(const {bl,type} of imgs){
+    const ext=(String(type).split("/")[1]||"png").replace("jpeg","jpg");
+    const st=new Date();const nome="print-"+st.toISOString().slice(0,10)+"-"+String(st.getHours()).padStart(2,"0")+String(st.getMinutes()).padStart(2,"0")+(imgs.length>1?"-"+(ok+1):"")+"."+ext;
+    const f=new File([bl],nome,{type:type||"image/png"});
+    if(f.size>25*1024*1024){toast("Print muito grande (limite 25 MB).","erro");continue;}
+    try{await DB.docEnviar(f,t.id_cliente,t.id_tarefa);ok++;}
+    catch(e){toast("Erro ao anexar o print: "+e.message,"erro");}}
+  if(ok){toast("🖼 "+ok+" print(s) anexado(s) à tarefa!","ok");carregarDocs(t);}}
 // envia os anexos escolhidos na criação (um a um; avisa o que subiu e o que não)
 async function enviarDocsCriacao(inputId,idCli,idTar){
   const inp=ge(inputId);const fs=inp&&inp.files?Array.from(inp.files):[];
